@@ -1,37 +1,49 @@
+// -- Written by Hamza: Weighted warehouse graph with BFS connectivity and Dijkstra routing
 #pragma once
 #include "library.h"
+#include "MinHeap.h"
+
+struct RackLocationPair
+{
+    string rackID;
+    string locationID;
+};
 
 struct EdgeNode
 {
-    std::string targetLocationID;
+    string targetLocationID;
     int distance;
-    std::string status; // OPEN ya BLOCKED
+    string status;
     EdgeNode *next;
 
-    EdgeNode(const std::string &target, int dist, const std::string &st = "OPEN")
+    // -- Constructs a pathway edge to a destination vertex
+    EdgeNode(const string &target, int dist, const string &st = "OPEN")
         : targetLocationID(target), distance(dist), status(st), next(nullptr) {}
 };
 
 struct LocationVertex
 {
-    std::string locationID;
-    std::string type; // RACK, PACKING, CHARGING
-    std::string name;
+    string locationID;
+    string type;
+    string name;
     EdgeNode *edgeHead;
     LocationVertex *next;
 
-    LocationVertex(const std::string &id, const std::string &t, const std::string &n)
+    // -- Constructs a warehouse location vertex with empty edge list
+    LocationVertex(const string &id, const string &t, const string &n)
         : locationID(id), type(t), name(n), edgeHead(nullptr), next(nullptr) {}
 };
 
 struct RouteResult
 {
-    LinkedList path;
+    SinglyLinkedList<string> path;
     int totalDistance;
     int hopCount;
     bool reachable;
 
+    // -- Initializes an empty unreachable route result
     RouteResult() : totalDistance(0), hopCount(0), reachable(false) {}
+    // -- Resets the path list, metrics, and reachability state
     void clear()
     {
         path.clear();
@@ -45,42 +57,67 @@ class WarehouseGraph
 {
 private:
     LocationVertex *vertexHead;
-    PairList rackMappings;
+    SinglyLinkedList<RackLocationPair> rackMappings;
     int vertexCount;
 
-    bool isValidLocationID(const std::string &id) const;
-    bool isValidLocationType(const std::string &type) const;
-    bool isNumberLine(const std::string &line) const;
-    std::string trimText(const std::string &text) const;
-    int getVertexIndex(const std::string &id) const;
+    // -- Checks whether a location ID follows the valid format
+    bool isValidLocationID(const string &id) const;
+    // -- Checks whether a location type is RACK, PACKING, or CHARGING
+    bool isValidLocationType(const string &type) const;
+    // -- Checks whether a line contains only digits
+    bool isNumberLine(const string &line) const;
+    // -- Strips surrounding whitespace from a text string
+    string trimText(const string &text) const;
+    // -- Returns the sequential index of a vertex ID or -1 if absent
+    int getVertexIndex(const string &id) const;
+    // -- Returns the vertex pointer corresponding to a sequential index
     LocationVertex *getVertexAt(int index) const;
-    void addEdgeOneWay(LocationVertex *from, const std::string &toID, int dist, const std::string &status);
-    bool removeEdgeOneWay(LocationVertex *from, const std::string &toID);
+    // -- Adds a directed edge from one location vertex to another
+    void addEdgeOneWay(LocationVertex *from, const string &toID, int dist, const string &status);
+    // -- Removes a directed edge from one location vertex to a target ID
+    bool removeEdgeOneWay(LocationVertex *from, const string &toID);
 
 public:
+    // -- Initializes an empty warehouse graph
     WarehouseGraph();
+    // -- Deallocates all location vertices and pathway edges
     ~WarehouseGraph();
 
+    // -- Disables copy construction
     WarehouseGraph(const WarehouseGraph &) = delete;
+    // -- Disables copy assignment
     WarehouseGraph &operator=(const WarehouseGraph &) = delete;
 
-    bool loadLocationsAndPathways(const std::string &locFile, const std::string &pathFile, const std::string &racksFile);
-    bool addLocation(const std::string &id, const std::string &type, const std::string &name);
-    LocationVertex *searchLocation(const std::string &id) const;
+    // -- Loads locations, pathways, and rack mappings from data files
+    bool loadLocationsAndPathways(const string &locFile, const string &pathFile, const string &racksFile);
+    // -- Adds a new location vertex if its ID and type are valid
+    bool addLocation(const string &id, const string &type, const string &name);
+    // -- Finds and returns a location vertex by its ID
+    LocationVertex *searchLocation(const string &id) const;
 
-    bool addRackMapping(const std::string &rackID, const std::string &locID);
-    std::string getLocationForRack(const std::string &rackID) const;
+    // -- Registers or updates a rack-to-location mapping
+    bool addRackMapping(const string &rackID, const string &locID);
+    // -- Looks up the location ID assigned to a rack
+    string getLocationForRack(const string &rackID) const;
 
-    bool addPathway(const std::string &locA, const std::string &locB, int dist, const std::string &status = "OPEN");
-    bool removePathway(const std::string &locA, const std::string &locB);
-    bool setPathwayStatus(const std::string &locA, const std::string &locB, const std::string &status);
+    // -- Adds an undirected weighted pathway between two locations
+    bool addPathway(const string &locA, const string &locB, int dist, const string &status = "OPEN");
+    // -- Deletes the pathway connecting two locations in both directions
+    bool removePathway(const string &locA, const string &locB);
+    // -- Sets the status of a pathway between two locations to OPEN or BLOCKED
+    bool setPathwayStatus(const string &locA, const string &locB, const string &status);
 
-    bool isConnectedBFS(const std::string &startID, const std::string &endID) const;
-    bool findShortestRouteDijkstra(const std::string &startID, const std::string &endID, RouteResult &outRoute) const;
+    // -- Checks reachability between two locations over OPEN edges using BFS
+    bool isConnectedBFS(const string &startID, const string &endID) const;
+    // -- Finds the shortest OPEN route between two locations using Dijkstra
+    bool findShortestRouteDijkstra(const string &startID, const string &endID, RouteResult &outRoute) const;
 
+    // -- Displays all warehouse locations and their connected edges
     void displayAllLocations() const;
+    // -- Prints a formatted path, total distance, and hop count for a route
     void displayRoute(const RouteResult &route) const;
+    // -- Returns the total number of location vertices in the graph
     int getLocationCount() const { return vertexCount; }
+    // -- Returns the head pointer of the vertex linked list
+    LocationVertex *getVertexHead() const { return vertexHead; }
 };
-
-#include "WarehouseGraph.ipp"
