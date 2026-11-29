@@ -1,4 +1,3 @@
-#pragma once
 #include "ChargingManager.h"
 
 ChargingManager::ChargingManager() : head(nullptr) {}
@@ -14,11 +13,11 @@ ChargingManager::~ChargingManager()
     }
 }
 
-// ye true hoga if the line contains only digits e.g 2
-bool ChargingManager::isNumberLine(const std::string &line) const
+// -- Check whether line contains numeric digits only
+bool ChargingManager::isNumberLine(const string &line) const
 {
     bool hasDigit = false;
-    for (std::size_t i = 0; i < line.length(); i++)
+    for (size_t i = 0; i < line.length(); i++)
     {
         char c = line[i];
         if (c >= '0' && c <= '9')
@@ -29,28 +28,28 @@ bool ChargingManager::isNumberLine(const std::string &line) const
     return hasDigit;
 }
 
-bool ChargingManager::addStation(const std::string &stationID, const std::string &locID, int numSlots, const WarehouseGraph &graph)
+bool ChargingManager::addStation(const string &stationID, const string &locID, int numSlots, const WarehouseGraph &graph)
 {
-    if (numSlots <= 0)
+    if (stationID.empty() || numSlots <= 0)
     {
-        std::cout << "Station must have at least 1 slot." << std::endl;
+        UI::printError("Station ID must be non-empty and have at least 1 charging slot.");
         return false;
     }
 
     LocationVertex *loc = graph.searchLocation(locID);
     if (loc == nullptr || loc->type != "CHARGING")
     {
-        std::cout << "Invalid charging location: " << locID << std::endl;
+        UI::printError("Invalid CHARGING location: " + locID + ".");
         return false;
     }
 
     if (searchStation(stationID) != nullptr)
     {
-        std::cout << "Station already exists: " << stationID << std::endl;
+        UI::printError("Charging station already exists: " + stationID + ".");
         return false;
     }
 
-    // list k end pr add krna
+    // -- Append station node to end of list
     StationNode *node = new StationNode(stationID, locID, numSlots);
     if (head == nullptr)
     {
@@ -66,25 +65,25 @@ bool ChargingManager::addStation(const std::string &stationID, const std::string
     return true;
 }
 
-bool ChargingManager::loadChargers(const std::string &filename, const WarehouseGraph &graph)
+bool ChargingManager::loadChargers(const string &filename, const WarehouseGraph &graph)
 {
-    std::ifstream file(filename);
+    ifstream file(filename);
     if (!file.is_open())
     {
-        std::cout << "Cannot open " << filename << std::endl;
+        UI::printError("Unable to open charging stations file: " + filename);
         return false;
     }
 
-    // agr first line sirf count ho to skip kr do
-    std::string line;
-    std::getline(file, line);
+    // -- Skip optional header count line
+    string line;
+    getline(file, line);
     if (!isNumberLine(line))
     {
         file.clear();
         file.seekg(0);
     }
 
-    std::string sID, locID;
+    string sID, locID;
     int numSlots;
     while (file >> sID >> locID >> numSlots)
     {
@@ -95,7 +94,7 @@ bool ChargingManager::loadChargers(const std::string &filename, const WarehouseG
     return true;
 }
 
-StationNode *ChargingManager::searchStation(const std::string &stationID) const
+StationNode *ChargingManager::searchStation(const string &stationID) const
 {
     StationNode *curr = head;
     while (curr != nullptr)
@@ -107,33 +106,35 @@ StationNode *ChargingManager::searchStation(const std::string &stationID) const
     return nullptr;
 }
 
-bool ChargingManager::sendRobotToCharge(const std::string &robotID, RobotFleet &fleet, const WarehouseGraph &graph)
+bool ChargingManager::sendRobotToCharge(const string &robotID, RobotFleet &fleet, const WarehouseGraph &graph)
 {
     Robot *bot = fleet.searchRobot(robotID);
     if (bot == nullptr)
     {
-        std::cout << "Robot not found: " << robotID << std::endl;
+        UI::printError("Robot not found: " + robotID + ".");
         return false;
     }
 
     if (bot->getStatus() != "Available")
     {
-        std::cout << "Robot must be Available to charge." << std::endl;
+        UI::printError("Robot " + robotID + " must be Available to start charging (status: " + bot->getStatus() + ").");
         return false;
     }
 
     if (bot->getBattery() >= 20.0)
     {
-        std::cout << "Robot battery is " << bot->getBattery() << "%, must be below 20%." << std::endl;
+        ostringstream oss;
+        oss << fixed << setprecision(1) << bot->getBattery();
+        UI::printWarning("Robot " + robotID + " battery is " + oss.str() + "% (charging requires < 20.0%).");
         return false;
     }
 
-    // best station jis k paas free slot ho
+    // -- Track nearest reachable station with an available slot
     StationNode *bestFree = nullptr;
     int bestFreeDist = 1000000000;
     double bestFreeCost = 0.0;
 
-    // best full station (queue k liye)
+    // -- Track nearest reachable full station for queue fallback
     StationNode *bestFull = nullptr;
     int bestFullDist = 1000000000;
     double bestFullCost = 0.0;
@@ -180,7 +181,7 @@ bool ChargingManager::sendRobotToCharge(const std::string &robotID, RobotFleet &
         bot->setLocation(bestFree->locationID);
         bot->setStatus("Charging");
 
-        std::cout << robotID << " charging at " << bestFree->stationID << " (Slot " << (slot + 1) << ")" << std::endl;
+        UI::printSuccess(robotID + " is now charging at station " + bestFree->stationID + " (Slot " + to_string(slot + 1) + ").");
         return true;
     }
 
@@ -191,29 +192,29 @@ bool ChargingManager::sendRobotToCharge(const std::string &robotID, RobotFleet &
         bot->setLocation(bestFull->locationID);
         bot->setStatus("Waiting for Charging");
 
-        std::cout << robotID << " added to waiting queue at " << bestFull->stationID << std::endl;
+        UI::printInfo("All reachable slots busy. " + robotID + " joined waiting queue at " + bestFull->stationID + ".");
         return true;
     }
 
-    // agr koi station reachable nahi hai
+    // -- Mark robot unavailable when no charging station is reachable
     bot->setStatus("Unavailable");
-    std::cout << robotID << " cannot reach any charging station. Marked Unavailable." << std::endl;
+    UI::printError(robotID + " cannot reach any charging station with current battery. Marked Unavailable.");
     return false;
 }
 
-bool ChargingManager::completeCharging(const std::string &stationID, const std::string &robotID, RobotFleet &fleet)
+bool ChargingManager::completeCharging(const string &stationID, const string &robotID, RobotFleet &fleet)
 {
     StationNode *st = searchStation(stationID);
     if (st == nullptr)
     {
-        std::cout << "Station not found: " << stationID << std::endl;
+        UI::printError("Charging station not found: " + stationID + ".");
         return false;
     }
 
     int slotIdx = st->slots.findRobotInSlots(robotID);
     if (slotIdx == -1)
     {
-        std::cout << robotID << " is not charging at " << stationID << std::endl;
+        UI::printError(robotID + " is not currently charging at station " + stationID + ".");
         return false;
     }
 
@@ -226,25 +227,28 @@ bool ChargingManager::completeCharging(const std::string &stationID, const std::
     }
 
     st->slots.clearSlot(slotIdx);
-    std::cout << robotID << " finished charging at " << stationID << " (100%)" << std::endl;
+    UI::printSuccess(robotID + " finished charging at " + stationID + " (100.0% battery, now Available).");
 
-    // queue ma koi robot wait kr raha ho to usay slot de do
+    // -- Move next waiting robot into the freed slot
     if (!st->slots.isQueueEmpty())
     {
-        std::string nextBotID = st->slots.dequeueRobot();
+        string nextBotID = st->slots.dequeueRobot();
         st->slots.assignSlot(slotIdx, nextBotID);
 
         Robot *nextBot = fleet.searchRobot(nextBotID);
         if (nextBot != nullptr)
+        {
+            nextBot->setLocation(st->locationID);
             nextBot->setStatus("Charging");
+        }
 
-        std::cout << nextBotID << " moved from queue to slot " << (slotIdx + 1) << " at " << stationID << std::endl;
+        UI::printInfo(nextBotID + " promoted from FIFO queue to Slot " + to_string(slotIdx + 1) + " at " + stationID + ".");
     }
 
     return true;
 }
 
-bool ChargingManager::removeFromChargingQueue(const std::string &robotID, RobotFleet &fleet)
+bool ChargingManager::removeFromChargingQueue(const string &robotID, RobotFleet &fleet)
 {
     StationNode *curr = head;
     while (curr != nullptr)
@@ -255,13 +259,13 @@ bool ChargingManager::removeFromChargingQueue(const std::string &robotID, RobotF
             if (bot != nullptr)
                 bot->setStatus("Available");
 
-            std::cout << robotID << " removed from queue at " << curr->stationID << std::endl;
+            UI::printSuccess(robotID + " removed from waiting queue at " + curr->stationID + " (now Available).");
             return true;
         }
         curr = curr->next;
     }
 
-    std::cout << robotID << " not found in any charging queue." << std::endl;
+    UI::printError(robotID + " was not found in any charging queue.");
     return false;
 }
 
@@ -269,30 +273,39 @@ void ChargingManager::displayChargingStations() const
 {
     if (head == nullptr)
     {
-        std::cout << "No charging stations." << std::endl;
+        UI::printWarning("No charging stations configured.");
         return;
     }
 
-    std::cout << "\nCharging Stations:" << std::endl;
+    UI::printSectionBanner("CHARGING STATIONS & FIFO WAITING QUEUES");
     StationNode *curr = head;
     while (curr != nullptr)
     {
         int total = curr->slots.getTotalSlots();
-        std::cout << curr->stationID << " (" << curr->locationID << ") | Slots: [";
+        int freeCount = 0;
+        string slotStr;
         for (int i = 0; i < total; i++)
         {
-            std::string occ = curr->slots.getSlotOccupant(i);
+            string occ = curr->slots.getSlotOccupant(i);
             if (occ.empty())
-                std::cout << "FREE";
+            {
+                slotStr += UI::okColor() + "FREE" + UI::reset();
+                freeCount++;
+            }
             else
-                std::cout << occ;
+            {
+                slotStr += UI::warnColor() + occ + UI::reset();
+            }
             if (i < total - 1)
-                std::cout << ", ";
+                slotStr += ", ";
         }
-        std::cout << "] | Queue: ";
-        curr->slots.displayQueue();
-        std::cout << std::endl;
 
+        string row = UI::accent() + curr->stationID + UI::reset() +
+                          " (" + curr->locationID + ") | Free: " +
+                          to_string(freeCount) + "/" + to_string(total) +
+                          " | Slots: [" + slotStr + "] | Queue: " + curr->slots.formatQueue();
+        UI::printRow(row);
         curr = curr->next;
     }
+    UI::drawDecoration('_', '=', '_');
 }
