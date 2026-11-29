@@ -1,11 +1,15 @@
+// -- Written by Hamza: Robot fleet registry, assignment, and maintenance management
 #pragma once
 #include "library.h"
+#include "Robot.h"
+#include "WarehouseGraph.h"
 
 struct RobotNode
 {
     Robot *data;
     RobotNode *next;
 
+    // -- Wraps a robot pointer inside a linked list node
     RobotNode(Robot *r) : data(r), next(nullptr) {}
 };
 
@@ -13,29 +17,42 @@ class RobotFleet
 {
 private:
     RobotNode *head;
-    bool isNumberLine(const std::string &line) const;
-    std::string trimText(const std::string &text) const;
+    // -- Checks whether a line contains digits only
+    bool isNumberLine(const string &line) const;
+    // -- Trims leading and trailing whitespace characters from text
+    string trimText(const string &text) const;
 
 public:
+    // -- Initializes an empty robot fleet linked list
     RobotFleet();
+    // -- Frees all dynamically allocated robot objects and list nodes
     ~RobotFleet();
 
+    // -- Disables copy construction
     RobotFleet(const RobotFleet &) = delete;
+    // -- Disables copy assignment
     RobotFleet &operator=(const RobotFleet &) = delete;
 
-    bool loadRobots(const std::string &filename, const WarehouseGraph *graph = nullptr);
-    bool registerRobot(const std::string &id, const std::string &type, const std::string &locID,
+    // -- Loads robot definitions from file and registers them in the fleet
+    bool loadRobots(const string &filename, const WarehouseGraph *graph = nullptr);
+    // -- Validates and registers a new robot into the fleet
+    bool registerRobot(const string &id, const string &type, const string &locID,
                        double battery, double maxCap, const WarehouseGraph *graph = nullptr,
-                       const std::string &status = "Available");
+                       const string &status = "Available");
 
-    Robot *searchRobot(const std::string &robotID) const;
-    bool assignRobot(const std::string &robotID, const std::string &orderID);
-    bool releaseRobot(const std::string &robotID);
-    bool setMaintenanceStatus(const std::string &robotID, bool toMaintenance, std::string &outOldStatus);
+    // -- Searches the fleet and returns the robot matching an ID
+    Robot *searchRobot(const string &robotID) const;
+    // -- Marks an available robot as assigned to an order
+    bool assignRobot(const string &robotID, const string &orderID);
+    // -- Releases a robot back to Available status and clears its task
+    bool releaseRobot(const string &robotID);
+    // -- Toggles maintenance status on a robot and records previous status
+    bool setMaintenanceStatus(const string &robotID, bool toMaintenance, string &outOldStatus);
 
-    double calculateLegBattery(const std::string &robotID, int distance, double carriedWeight) const;
+    // -- Computes leg battery drain for a specific robot by ID
+    double calculateLegBattery(const string &robotID, int distance, double carriedWeight) const;
+    // -- Displays all registered robots and their current status
     void displayAllRobots() const;
+    // -- Returns the head node pointer of the fleet list
     RobotNode *getHead() const { return head; }
 };
-
-#include "RobotFleet.ipp"
