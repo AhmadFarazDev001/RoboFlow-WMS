@@ -1,4 +1,3 @@
-#pragma once
 #include "RobotFleet.h"
 
 RobotFleet::RobotFleet() : head(nullptr) {}
@@ -15,11 +14,11 @@ RobotFleet::~RobotFleet()
     }
 }
 
-// ye true hoga agr line ma sirf digits hun
-bool RobotFleet::isNumberLine(const std::string &line) const
+// -- Check whether line contains numeric digits only
+bool RobotFleet::isNumberLine(const string &line) const
 {
     bool hasDigit = false;
-    for (std::size_t i = 0; i < line.length(); i++)
+    for (size_t i = 0; i < line.length(); i++)
     {
         char c = line[i];
         if (c >= '0' && c <= '9')
@@ -30,7 +29,7 @@ bool RobotFleet::isNumberLine(const std::string &line) const
     return hasDigit;
 }
 
-std::string RobotFleet::trimText(const std::string &text) const
+string RobotFleet::trimText(const string &text) const
 {
     int start = 0;
     int end = (int)text.length() - 1;
@@ -47,36 +46,49 @@ std::string RobotFleet::trimText(const std::string &text) const
     return text.substr(start, end - start + 1);
 }
 
-bool RobotFleet::registerRobot(const std::string &id, const std::string &type, const std::string &locID,
+bool RobotFleet::registerRobot(const string &id, const string &type, const string &locID,
                                double battery, double maxCap, const WarehouseGraph *graph,
-                               const std::string &status)
+                               const string &status)
 {
+    if (id.empty())
+    {
+        UI::printError("Robot ID cannot be empty.");
+        return false;
+    }
+
+    if (status != "Available" && status != "Assigned" && status != "Waiting for Charging" &&
+        status != "Charging" && status != "Unavailable")
+    {
+        UI::printError("Invalid robot status: " + status + ".");
+        return false;
+    }
+
     if (searchRobot(id) != nullptr)
     {
-        std::cout << "Robot already exists: " << id << std::endl;
+        UI::printError("Robot already registered: " + id + ".");
         return false;
     }
 
     if (graph != nullptr && graph->searchLocation(locID) == nullptr)
     {
-        std::cout << "Location not found: " << locID << std::endl;
+        UI::printError("Location not found in warehouse graph: " + locID + ".");
         return false;
     }
 
     if (battery < 0.0 || battery > 100.0)
     {
-        std::cout << "Invalid battery level for " << id << std::endl;
+        UI::printError("Battery level out of range (0-100%) for robot " + id + ".");
         return false;
     }
 
     Robot *newBot = nullptr;
 
-    // type k hisab se capacity check kr k object bnana
+    // -- Validate capacity limit by robot type and instantiate subclass
     if (type == "Picker")
     {
         if (maxCap <= 0.0 || maxCap > 15.0)
         {
-            std::cout << "Picker capacity must be <= 15kg." << std::endl;
+            UI::printError("Picker capacity must be > 0 and <= 15 kg.");
             return false;
         }
         newBot = new Picker(id, locID, battery, maxCap, status);
@@ -85,7 +97,7 @@ bool RobotFleet::registerRobot(const std::string &id, const std::string &type, c
     {
         if (maxCap < 15.0 || maxCap > 30.0)
         {
-            std::cout << "Carrier capacity must be 15 to 30kg." << std::endl;
+            UI::printError("Carrier capacity must be between 15 and 30 kg.");
             return false;
         }
         newBot = new Carrier(id, locID, battery, maxCap, status);
@@ -94,18 +106,18 @@ bool RobotFleet::registerRobot(const std::string &id, const std::string &type, c
     {
         if (maxCap <= 0.0 || maxCap > 60.0)
         {
-            std::cout << "HeavyDuty capacity must be <= 60kg." << std::endl;
+            UI::printError("HeavyDuty capacity must be > 0 and <= 60 kg.");
             return false;
         }
         newBot = new HeavyDuty(id, locID, battery, maxCap, status);
     }
     else
     {
-        std::cout << "Unknown robot type: " << type << std::endl;
+        UI::printError("Unknown robot type: " + type + ".");
         return false;
     }
 
-    // ye add kry ga at the end of the linked list
+    // -- Append robot node to end of fleet list
     RobotNode *node = new RobotNode(newBot);
     if (head == nullptr)
     {
@@ -121,30 +133,30 @@ bool RobotFleet::registerRobot(const std::string &id, const std::string &type, c
     return true;
 }
 
-bool RobotFleet::loadRobots(const std::string &filename, const WarehouseGraph *graph)
+bool RobotFleet::loadRobots(const string &filename, const WarehouseGraph *graph)
 {
-    std::ifstream file(filename);
+    ifstream file(filename);
     if (!file.is_open())
     {
-        std::cout << "Cannot open " << filename << std::endl;
+        UI::printError("Unable to open robot fleet file: " + filename);
         return false;
     }
 
-    // agr first line ma koi count aye like 6 to skip kr do
-    std::string line;
-    std::getline(file, line);
+    // -- Skip optional record count line
+    string line;
+    getline(file, line);
     if (!isNumberLine(line))
     {
         file.clear();
         file.seekg(0);
     }
 
-    std::string id, type, locID, status;
+    string id, type, locID, status;
     double battery, maxCap;
 
     while (file >> id >> type >> locID >> battery >> maxCap)
     {
-        std::getline(file, status);
+        getline(file, status);
         status = trimText(status);
         if (status.empty())
             status = "Available";
@@ -156,7 +168,7 @@ bool RobotFleet::loadRobots(const std::string &filename, const WarehouseGraph *g
     return true;
 }
 
-Robot *RobotFleet::searchRobot(const std::string &robotID) const
+Robot *RobotFleet::searchRobot(const string &robotID) const
 {
     RobotNode *curr = head;
     while (curr != nullptr)
@@ -168,18 +180,18 @@ Robot *RobotFleet::searchRobot(const std::string &robotID) const
     return nullptr;
 }
 
-bool RobotFleet::assignRobot(const std::string &robotID, const std::string &orderID)
+bool RobotFleet::assignRobot(const string &robotID, const string &orderID)
 {
     Robot *bot = searchRobot(robotID);
     if (bot == nullptr)
     {
-        std::cout << "Robot not found: " << robotID << std::endl;
+        UI::printError("Robot not found: " + robotID + ".");
         return false;
     }
 
     if (bot->getStatus() != "Available" || !bot->getAssignedTask().empty())
     {
-        std::cout << "Robot is not available: " << robotID << std::endl;
+        UI::printError("Robot " + robotID + " is not Available for assignment.");
         return false;
     }
 
@@ -188,12 +200,12 @@ bool RobotFleet::assignRobot(const std::string &robotID, const std::string &orde
     return true;
 }
 
-bool RobotFleet::releaseRobot(const std::string &robotID)
+bool RobotFleet::releaseRobot(const string &robotID)
 {
     Robot *bot = searchRobot(robotID);
     if (bot == nullptr)
     {
-        std::cout << "Robot not found: " << robotID << std::endl;
+        UI::printError("Robot not found: " + robotID + ".");
         return false;
     }
 
@@ -202,24 +214,32 @@ bool RobotFleet::releaseRobot(const std::string &robotID)
 
     if (bot->getBattery() < 20.0)
     {
-        std::cout << "Warning: " << robotID << " battery is low (" << bot->getBattery() << "%), needs charging." << std::endl;
+        ostringstream oss;
+        oss << fixed << setprecision(1) << bot->getBattery();
+        UI::printWarning("Robot " + robotID + " battery is low (" + oss.str() + "%). Send to charging station.");
     }
     return true;
 }
 
-bool RobotFleet::setMaintenanceStatus(const std::string &robotID, bool toMaintenance, std::string &outOldStatus)
+bool RobotFleet::setMaintenanceStatus(const string &robotID, bool toMaintenance, string &outOldStatus)
 {
     Robot *bot = searchRobot(robotID);
     if (bot == nullptr)
     {
-        std::cout << "Robot not found: " << robotID << std::endl;
+        UI::printError("Robot not found: " + robotID + ".");
         return false;
     }
 
-    std::string currStatus = bot->getStatus();
+    string currStatus = bot->getStatus();
     if (currStatus == "Assigned" || currStatus == "Charging" || currStatus == "Waiting for Charging")
     {
-        std::cout << "Cannot change maintenance status while robot is " << currStatus << std::endl;
+        UI::printError("Cannot change maintenance status while robot is '" + currStatus + "'.");
+        return false;
+    }
+
+    if ((toMaintenance && currStatus == "Unavailable") || (!toMaintenance && currStatus == "Available"))
+    {
+        UI::printWarning("Robot " + robotID + " is already " + currStatus + ".");
         return false;
     }
 
@@ -231,7 +251,7 @@ bool RobotFleet::setMaintenanceStatus(const std::string &robotID, bool toMainten
     return true;
 }
 
-double RobotFleet::calculateLegBattery(const std::string &robotID, int distance, double carriedWeight) const
+double RobotFleet::calculateLegBattery(const string &robotID, int distance, double carriedWeight) const
 {
     Robot *bot = searchRobot(robotID);
     if (bot == nullptr)
@@ -243,19 +263,32 @@ void RobotFleet::displayAllRobots() const
 {
     if (head == nullptr)
     {
-        std::cout << "No robots in fleet." << std::endl;
+        UI::printWarning("No robots registered in the fleet.");
         return;
     }
 
-    std::cout << "\nRobot Fleet:" << std::endl;
+    UI::printSectionBanner("AUTONOMOUS ROBOT FLEET ROSTER");
     RobotNode *curr = head;
     while (curr != nullptr)
     {
         Robot *b = curr->data;
-        std::cout << b->getID() << " | " << b->getType()<< " | Loc: " << b->getLocation()<< " | Bat: " << b->getBattery() << "%"<< " | Cap: " << b->getMaxCapacity() << "kg"<< " | " << b->getStatus();
+        ostringstream batStr, capStr;
+        batStr << fixed << setprecision(1) << b->getBattery();
+        capStr << fixed << setprecision(1) << b->getMaxCapacity();
+
+        string stColor = (b->getStatus() == "Available") ? UI::okColor()
+                             : ((b->getStatus() == "Unavailable") ? UI::errColor() : UI::warnColor());
+
+        string row = UI::accent() + b->getID() + UI::reset() +
+                          " | " + string(b->getType()) +
+                          " | Loc: " + b->getLocation() +
+                          " | Bat: " + (b->getBattery() < 20.0 ? UI::errColor() : UI::okColor()) + batStr.str() + "%" + UI::reset() +
+                          " | Cap: " + capStr.str() + " kg" +
+                          " | Status: " + stColor + b->getStatus() + UI::reset();
         if (!b->getAssignedTask().empty())
-            std::cout << " (" << b->getAssignedTask() << ")";
-        std::cout << std::endl;
+            row += " (" + b->getAssignedTask() + ")";
+        UI::printRow(row);
         curr = curr->next;
     }
+    UI::drawDecoration('_', '=', '_');
 }
