@@ -1,4 +1,3 @@
-#pragma once
 #include "MinHeap.h"
 
 bool MinHeap::isBetter(const HeapNode &a, const HeapNode &b) const
@@ -91,6 +90,8 @@ void MinHeap::push(int weight, int hops, int index)
 
 HeapNode MinHeap::pop()
 {
+    if (isEmpty())
+        return {-1, -1, -1};
     HeapNode top = arr[0];
     arr[0] = arr[count - 1];
     count--;
