@@ -1,4 +1,3 @@
-#pragma once
 #include "WarehouseGraph.h"
 WarehouseGraph::WarehouseGraph() : vertexHead(nullptr), vertexCount(0) {}
 WarehouseGraph::~WarehouseGraph()
@@ -18,13 +17,13 @@ WarehouseGraph::~WarehouseGraph()
         v = nextVertex;
     }
 }
-// check krna k ID L se start ho aur agy sirf digits hun
-bool WarehouseGraph::isValidLocationID(const std::string &id) const
+// -- Validate that location ID starts with L followed by digits
+bool WarehouseGraph::isValidLocationID(const string &id) const
 {
     if (id.length() < 2 || id[0] != 'L')
         return false;
 
-    for (std::size_t i = 1; i < id.length(); i++)
+    for (size_t i = 1; i < id.length(); i++)
     {
         if (id[i] < '0' || id[i] > '9')
             return false;
@@ -32,15 +31,15 @@ bool WarehouseGraph::isValidLocationID(const std::string &id) const
     return true;
 }
 
-bool WarehouseGraph::isValidLocationType(const std::string &type) const
+bool WarehouseGraph::isValidLocationType(const string &type) const
 {
     return (type == "RACK" || type == "PACKING" || type == "CHARGING");
 }
-// ye true hoga agr line ma sirf number likha ho like 15
-bool WarehouseGraph::isNumberLine(const std::string &line) const
+// -- Check whether line contains numeric digits only
+bool WarehouseGraph::isNumberLine(const string &line) const
 {
     bool hasDigit = false;
-    for (std::size_t i = 0; i < line.length(); i++)
+    for (size_t i = 0; i < line.length(); i++)
     {
         char c = line[i];
         if (c >= '0' && c <= '9')
@@ -50,8 +49,8 @@ bool WarehouseGraph::isNumberLine(const std::string &line) const
     }
     return hasDigit;
 }
-// start aur end se extra spaces remove krny k liye
-std::string WarehouseGraph::trimText(const std::string &text) const
+// -- Remove leading and trailing whitespace from string
+string WarehouseGraph::trimText(const string &text) const
 {
     int start = 0;
     int end = (int)text.length() - 1;
@@ -67,7 +66,7 @@ std::string WarehouseGraph::trimText(const std::string &text) const
 
     return text.substr(start, end - start + 1);
 }
-int WarehouseGraph::getVertexIndex(const std::string &id) const
+int WarehouseGraph::getVertexIndex(const string &id) const
 {
     LocationVertex *curr = vertexHead;
     int idx = 0;
@@ -93,7 +92,7 @@ LocationVertex *WarehouseGraph::getVertexAt(int index) const
     }
     return nullptr;
 }
-void WarehouseGraph::addEdgeOneWay(LocationVertex *from, const std::string &toID, int dist, const std::string &status)
+void WarehouseGraph::addEdgeOneWay(LocationVertex *from, const string &toID, int dist, const string &status)
 {
     EdgeNode *node = new EdgeNode(toID, dist, status);
     if (from->edgeHead == nullptr)
@@ -108,7 +107,7 @@ void WarehouseGraph::addEdgeOneWay(LocationVertex *from, const std::string &toID
     curr->next = node;
 }
 
-bool WarehouseGraph::removeEdgeOneWay(LocationVertex *from, const std::string &toID)
+bool WarehouseGraph::removeEdgeOneWay(LocationVertex *from, const string &toID)
 {
     EdgeNode *curr = from->edgeHead;
     EdgeNode *prev = nullptr;
@@ -129,27 +128,27 @@ bool WarehouseGraph::removeEdgeOneWay(LocationVertex *from, const std::string &t
     return false;
 }
 
-bool WarehouseGraph::addLocation(const std::string &id, const std::string &type, const std::string &name)
+bool WarehouseGraph::addLocation(const string &id, const string &type, const string &name)
 {
     if (!isValidLocationID(id))
     {
-        std::cout << "Invalid location ID: " << id << std::endl;
+        UI::printError("Invalid location ID format: " + id + " (expected L + digits).");
         return false;
     }
 
     if (!isValidLocationType(type))
     {
-        std::cout << "Invalid location type: " << type << std::endl;
+        UI::printError("Invalid location type: " + type + " (expected RACK, PACKING, or CHARGING).");
         return false;
     }
 
     if (searchLocation(id) != nullptr)
     {
-        std::cout << "Location already exists: " << id << std::endl;
+        UI::printError("Location already exists: " + id + ".");
         return false;
     }
 
-    // new location ko list k end pr add krna
+    // -- Append new location vertex to the end of vertex list
     LocationVertex *newNode = new LocationVertex(id, type, name);
     if (vertexHead == nullptr)
     {
@@ -167,7 +166,7 @@ bool WarehouseGraph::addLocation(const std::string &id, const std::string &type,
     return true;
 }
 
-LocationVertex *WarehouseGraph::searchLocation(const std::string &id) const
+LocationVertex *WarehouseGraph::searchLocation(const string &id) const
 {
     LocationVertex *curr = vertexHead;
     while (curr != nullptr)
@@ -179,40 +178,45 @@ LocationVertex *WarehouseGraph::searchLocation(const std::string &id) const
     return nullptr;
 }
 
-bool WarehouseGraph::addRackMapping(const std::string &rackID, const std::string &locID)
+bool WarehouseGraph::addRackMapping(const string &rackID, const string &locID)
 {
-    if (searchLocation(locID) == nullptr)
+    LocationVertex *loc = searchLocation(locID);
+    if (loc == nullptr || loc->type != "RACK")
     {
-        std::cout << "Location not found for rack " << rackID << std::endl;
+        UI::printError("Valid RACK location not found for rack " + rackID + ".");
         return false;
     }
 
-    if (rackMappings.exists(rackID))
+    if (rackMappings.findIf([&](const RackLocationPair &p) { return p.rackID == rackID; }) != nullptr)
     {
-        std::cout << "Rack already mapped: " << rackID << std::endl;
+        UI::printError("Rack already mapped: " + rackID + ".");
         return false;
     }
 
-    rackMappings.insertBack(rackID, locID);
+    RackLocationPair pairItem;
+    pairItem.rackID = rackID;
+    pairItem.locationID = locID;
+    rackMappings.insertBack(pairItem);
     return true;
 }
 
-std::string WarehouseGraph::getLocationForRack(const std::string &rackID) const
+string WarehouseGraph::getLocationForRack(const string &rackID) const
 {
-    return rackMappings.getValue(rackID);
+    const RackLocationPair *p = rackMappings.findIf([&](const RackLocationPair &item) { return item.rackID == rackID; });
+    return p ? p->locationID : "";
 }
 
-bool WarehouseGraph::addPathway(const std::string &locA, const std::string &locB, int dist, const std::string &status)
+bool WarehouseGraph::addPathway(const string &locA, const string &locB, int dist, const string &status)
 {
     if (locA == locB || dist <= 0)
     {
-        std::cout << "Invalid pathway details." << std::endl;
+        UI::printError("Invalid pathway details (endpoints must differ and distance > 0).");
         return false;
     }
 
     if (status != "OPEN" && status != "BLOCKED")
     {
-        std::cout << "Status must be OPEN or BLOCKED." << std::endl;
+        UI::printError("Pathway status must be OPEN or BLOCKED.");
         return false;
     }
 
@@ -220,35 +224,35 @@ bool WarehouseGraph::addPathway(const std::string &locA, const std::string &locB
     LocationVertex *vB = searchLocation(locB);
     if (vA == nullptr || vB == nullptr)
     {
-        std::cout << "Location not found for pathway." << std::endl;
+        UI::printError("One or both pathway locations do not exist.");
         return false;
     }
 
-    // duplicate check
+    // -- Reject duplicate pathway between same locations
     EdgeNode *check = vA->edgeHead;
     while (check != nullptr)
     {
         if (check->targetLocationID == locB)
         {
-            std::cout << "Pathway already exists: " << locA << " - " << locB << std::endl;
+            UI::printError("Pathway already exists between " + locA + " and " + locB + ".");
             return false;
         }
         check = check->next;
     }
 
-    // undirected graph hai so dono sides pr add kry gy
+    // -- Insert undirected edge in both directions
     addEdgeOneWay(vA, locB, dist, status);
     addEdgeOneWay(vB, locA, dist, status);
     return true;
 }
 
-bool WarehouseGraph::removePathway(const std::string &locA, const std::string &locB)
+bool WarehouseGraph::removePathway(const string &locA, const string &locB)
 {
     LocationVertex *vA = searchLocation(locA);
     LocationVertex *vB = searchLocation(locB);
     if (vA == nullptr || vB == nullptr)
     {
-        std::cout << "Location not found." << std::endl;
+        UI::printError("Location not found.");
         return false;
     }
 
@@ -257,17 +261,17 @@ bool WarehouseGraph::removePathway(const std::string &locA, const std::string &l
 
     if (!okA || !okB)
     {
-        std::cout << "Pathway not found between " << locA << " and " << locB << std::endl;
+        UI::printError("Pathway not found between " + locA + " and " + locB + ".");
         return false;
     }
     return true;
 }
 
-bool WarehouseGraph::setPathwayStatus(const std::string &locA, const std::string &locB, const std::string &status)
+bool WarehouseGraph::setPathwayStatus(const string &locA, const string &locB, const string &status)
 {
     if (status != "OPEN" && status != "BLOCKED")
     {
-        std::cout << "Status must be OPEN or BLOCKED." << std::endl;
+        UI::printError("Pathway status must be OPEN or BLOCKED.");
         return false;
     }
 
@@ -275,7 +279,7 @@ bool WarehouseGraph::setPathwayStatus(const std::string &locA, const std::string
     LocationVertex *vB = searchLocation(locB);
     if (vA == nullptr || vB == nullptr)
     {
-        std::cout << "Location not found." << std::endl;
+        UI::printError("Location not found.");
         return false;
     }
 
@@ -289,7 +293,7 @@ bool WarehouseGraph::setPathwayStatus(const std::string &locA, const std::string
 
     if (eA == nullptr || eB == nullptr)
     {
-        std::cout << "Pathway not found." << std::endl;
+        UI::printError("Pathway not found between " + locA + " and " + locB + ".");
         return false;
     }
 
@@ -298,30 +302,30 @@ bool WarehouseGraph::setPathwayStatus(const std::string &locA, const std::string
     return true;
 }
 
-bool WarehouseGraph::loadLocationsAndPathways(const std::string &locFile, const std::string &pathFile, const std::string &racksFile)
+bool WarehouseGraph::loadLocationsAndPathways(const string &locFile, const string &pathFile, const string &racksFile)
 {
-    std::string line;
+    string line;
 
-    // 1 locations file read krna
-    std::ifstream fLoc(locFile);
+    // -- Load warehouse locations from file
+    ifstream fLoc(locFile);
     if (!fLoc.is_open())
     {
-        std::cout << "Cannot open " << locFile << std::endl;
+        UI::printError("Unable to open location file: " + locFile);
         return false;
     }
 
-    // agr first line ma sirf count ho to skip kr do
-    std::getline(fLoc, line);
+    // -- Skip optional record count line
+    getline(fLoc, line);
     if (!isNumberLine(line))
     {
         fLoc.clear();
         fLoc.seekg(0);
     }
 
-    std::string id, type, name;
+    string id, type, name;
     while (fLoc >> id >> type)
     {
-        std::getline(fLoc, name);
+        getline(fLoc, name);
         name = trimText(name);
         if (name.empty())
             name = id;
@@ -329,26 +333,26 @@ bool WarehouseGraph::loadLocationsAndPathways(const std::string &locFile, const 
     }
     fLoc.close();
 
-    // 2 pathways file read krna
-    std::ifstream fPath(pathFile);
+    // -- Load warehouse pathways from file
+    ifstream fPath(pathFile);
     if (!fPath.is_open())
     {
-        std::cout << "Cannot open " << pathFile << std::endl;
+        UI::printError("Unable to open pathway file: " + pathFile);
         return false;
     }
 
-    std::getline(fPath, line);
+    getline(fPath, line);
     if (!isNumberLine(line))
     {
         fPath.clear();
         fPath.seekg(0);
     }
 
-    std::string locA, locB, status;
+    string locA, locB, status;
     int dist;
     while (fPath >> locA >> locB >> dist)
     {
-        std::getline(fPath, status);
+        getline(fPath, status);
         status = trimText(status);
         if (status.empty())
             status = "OPEN";
@@ -356,22 +360,22 @@ bool WarehouseGraph::loadLocationsAndPathways(const std::string &locFile, const 
     }
     fPath.close();
 
-    // 3 racks file read krna
-    std::ifstream fRack(racksFile);
+    // -- Load rack-to-location mappings from file
+    ifstream fRack(racksFile);
     if (!fRack.is_open())
     {
-        std::cout << "Cannot open " << racksFile << std::endl;
+        UI::printError("Unable to open rack mapping file: " + racksFile);
         return false;
     }
 
-    std::getline(fRack, line);
+    getline(fRack, line);
     if (!isNumberLine(line))
     {
         fRack.clear();
         fRack.seekg(0);
     }
 
-    std::string rackID, locID;
+    string rackID, locID;
     while (fRack >> rackID >> locID)
     {
         addRackMapping(rackID, locID);
@@ -381,7 +385,7 @@ bool WarehouseGraph::loadLocationsAndPathways(const std::string &locFile, const 
     return true;
 }
 
-bool WarehouseGraph::isConnectedBFS(const std::string &startID, const std::string &endID) const
+bool WarehouseGraph::isConnectedBFS(const string &startID, const string &endID) const
 {
     int startIdx = getVertexIndex(startID);
     int endIdx = getVertexIndex(endID);
@@ -395,14 +399,15 @@ bool WarehouseGraph::isConnectedBFS(const std::string &startID, const std::strin
     for (int i = 0; i < vertexCount; i++)
         visited[i] = false;
 
-    IntQueue q;
+    Queue<int> q;
     visited[startIdx] = true;
     q.enqueue(startIdx);
 
     bool found = false;
     while (!q.isEmpty())
     {
-        int currIdx = q.dequeue();
+        int currIdx = *q.peekFront();
+        q.dequeue();
         if (currIdx == endIdx)
         {
             found = true;
@@ -413,7 +418,7 @@ bool WarehouseGraph::isConnectedBFS(const std::string &startID, const std::strin
         EdgeNode *edge = v->edgeHead;
         while (edge != nullptr)
         {
-            // sirf OPEN pathways check krny hain
+            // -- Traverse only open pathways
             if (edge->status == "OPEN")
             {
                 int nextIdx = getVertexIndex(edge->targetLocationID);
@@ -431,7 +436,7 @@ bool WarehouseGraph::isConnectedBFS(const std::string &startID, const std::strin
     return found;
 }
 
-bool WarehouseGraph::findShortestRouteDijkstra(const std::string &startID, const std::string &endID, RouteResult &outRoute) const
+bool WarehouseGraph::findShortestRouteDijkstra(const string &startID, const string &endID, RouteResult &outRoute) const
 {
     outRoute.clear();
 
@@ -490,7 +495,7 @@ bool WarehouseGraph::findShortestRouteDijkstra(const std::string &startID, const
                     int newDist = dist[u] + edge->distance;
                     int newHops = hops[u] + 1;
 
-                    // tie break: pehly chota distance phr kam hops phr choti location ID
+                    // -- Break equal distance ties by fewer hops then smaller location ID
                     bool better = false;
                     if (newDist < dist[v])
                     {
@@ -523,7 +528,7 @@ bool WarehouseGraph::findShortestRouteDijkstra(const std::string &startID, const
         }
     }
 
-    // agr end tak rasta mila to path wapas trace kr lo
+    // -- Reconstruct shortest path when destination is reachable
     if (dist[endIdx] < INF)
     {
         outRoute.reachable = true;
@@ -550,52 +555,61 @@ void WarehouseGraph::displayAllLocations() const
 {
     if (vertexHead == nullptr)
     {
-        std::cout << "No locations found" << std::endl;
+        UI::printWarning("No warehouse locations loaded.");
         return;
     }
 
-    std::cout << "\nWarehouse Locations:" << std::endl;
+    UI::printSectionBanner("WAREHOUSE LAYOUT & PATHWAY NETWORK",
+                             "Locations & Weighted Adjacency Connections");
     LocationVertex *v = vertexHead;
     while (v != nullptr)
     {
-        std::cout << v->locationID << " (" << v->type << ", " << v->name << ") -> ";
+        string row = UI::accent() + v->locationID + UI::reset() +
+                          " (" + UI::infoColor() + v->type + UI::reset() +
+                          ", " + v->name + ")  ->  ";
         EdgeNode *e = v->edgeHead;
         if (e == nullptr)
         {
-            std::cout << "None";
+            row += UI::dim() + "None" + UI::reset();
         }
         else
         {
             while (e != nullptr)
             {
-                std::cout << e->targetLocationID << "(" << e->distance << "m)";
+                row += e->targetLocationID + "(" + to_string(e->distance) + "m)";
                 if (e->status == "BLOCKED")
-                    std::cout << "[BLOCKED]";
+                    row += UI::errColor() + "[BLOCKED]" + UI::reset();
                 if (e->next != nullptr)
-                    std::cout << ", ";
+                    row += ", ";
                 e = e->next;
             }
         }
-        std::cout << std::endl;
+        UI::printRow(row);
         v = v->next;
     }
+    UI::drawDecoration('_', '=', '_');
 }
 
 void WarehouseGraph::displayRoute(const RouteResult &route) const
 {
     if (!route.reachable || route.path.isEmpty())
     {
-        std::cout << "No route available." << std::endl;
+        UI::printWarning("No open route exists between the specified locations.");
         return;
     }
 
-    ListNode *curr = route.path.getHead();
+    string pathStr;
+    ListNode<string> *curr = route.path.getHead();
     while (curr != nullptr)
     {
-        std::cout << curr->data;
+        pathStr += UI::accent() + curr->data + UI::reset();
         if (curr->next != nullptr)
-            std::cout << " -> ";
+            pathStr += " -> ";
         curr = curr->next;
     }
-    std::cout << " (Distance: " << route.totalDistance << "m)" << std::endl;
+    pathStr += "  " + UI::okColor() + "(Total Distance: " + to_string(route.totalDistance) + "m)" + UI::reset();
+
+    UI::drawDecoration('+', '-', '+');
+    UI::printRow(pathStr);
+    UI::drawDecoration('+', '-', '+');
 }
