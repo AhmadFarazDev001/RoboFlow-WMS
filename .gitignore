@@ -75,6 +75,7 @@ Makefile
 # .vscode/
 .vscode/*.log
 .vscode/ipch/
+.vscode/*
 
 # CLion / JetBrains IDEs
 .idea/
