@@ -10,7 +10,7 @@ void OrderManager::setProductCatalog(ProductAVL *productCatalog)
     if (!productCatalog)
         return;
 
-    inventory = productCatalog;
+    inventory= productCatalog;
 }
 
 bool OrderManager::validStatus(const string &status) const

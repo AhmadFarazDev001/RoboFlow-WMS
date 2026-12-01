@@ -9,7 +9,7 @@ namespace InputHelper
     inline string trim(const string &s)
     {
         size_t start = 0;
-        while (start < s.size() && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n'))
+        while (start < s.size() && (s[start] ==' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n'))
             start++;
         size_t end = s.size();
         while (end > start && (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\r' || s[end - 1] == '\n'))
