@@ -1,15 +1,7 @@
-//
-//  PickingPlan.cpp
-//  RoboFlow WMS
-//
-//  Created by Ubaid Afzal on 20/11/2026.
-//
-#include "Library.h"
+// -- Picking plan allocator, trip splitter, and scheduler
+#include "library.h"
 #include "PickingPlan.h"
-
-using std::cout;
-using  std::cin;
-using std::string;
+#include "InputHelper.h"
 
 AllocationList::~AllocationList() {
     clearAllocationList(*this);
@@ -63,9 +55,9 @@ CandidateRack * bestcandidate(CandidateRack * r1, CandidateRack * r2){
 }
 
 bool allocateRacksForProduct(
-    const std::string& prodID,
+    const string& prodID,
     int reqQty,
-    const std::string& refLocationID,
+    const string& refLocationID,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
     AllocationList& outList
@@ -78,7 +70,7 @@ bool allocateRacksForProduct(
     if (temp == nullptr) {
         return false;
     }
-    RackEntry* temprack = temp->rackHead;
+    PlanRackEntry* temprack = temp->rackHead;
     
     CandidateList candidatelist;
    
@@ -88,19 +80,19 @@ bool allocateRacksForProduct(
             string rackLocationID = graph.getRackLocation(temprack->rackID);
             int shortestdistance = graph.getShortestDistance(refLocationID , rackLocationID);
         
-            //if the rack is unreachable
+            // -- Skip unreachable racks
             if(shortestdistance == -1){
                 temprack = temprack->next;
                 continue;
             }
             
-            //check the available qty
+            // -- Skip racks with no available stock
         if(availableQty <= 0){
             temprack = temprack->next;
             continue;
         }
         CandidateRack * candidaterack = nullptr;
-        //check tha available qty is qualified
+        // -- Record qualified candidate rack
         candidaterack = new CandidateRack(temprack->rackID, rackLocationID, availableQty, shortestdistance);
         if(candidatelist.head == nullptr){
             candidatelist.head = candidaterack;
@@ -113,7 +105,7 @@ bool allocateRacksForProduct(
         }
         temprack = temprack->next;
     }
-    //now candidatelist has full
+    // -- Return false if no reachable rack holds stock
     CandidateRack * tempcandidaterack = candidatelist.head;
     if (tempcandidaterack == nullptr) {
         outList.isFullyAllocated = false;
@@ -136,7 +128,7 @@ bool allocateRacksForProduct(
             break;
         }
         
-        //if a single rack can fulfill the reqQty
+        // -- Prefer a single rack that satisfies remaining demand
         CandidateRack* bestSingleRack = nullptr;
         for (CandidateRack* it = candidatelist.head ; it != nullptr; it = it->next) {
             if(!it->used && it->availableQty >= remainingQty){
@@ -159,7 +151,7 @@ bool allocateRacksForProduct(
             break;
         }
         
-        //check best rack
+        // -- Otherwise pick closest available partial rack
         CandidateRack * bestrack = nullptr;
         CandidateRack * checkrack = candidatelist.head;
         while(checkrack){
@@ -196,7 +188,7 @@ bool allocateRacksForProduct(
 }
 
 
-//step 2 record order picking stops
+// -- Ordered stop list and trip building helpers
 
 OrderedStopList::~OrderedStopList() {
     clearOrderedStopList(*this);
@@ -215,7 +207,7 @@ void clearOrderedStopList(OrderedStopList& list){
     list.totalUnits = 0;
 }
 
-void appendOrderedStop(OrderedStopList& list, const std::string& prodID, const std::string& rID, const std::string& lID, int qty, int dist){
+void appendOrderedStop(OrderedStopList& list, const string& prodID, const string& rID, const string& lID, int qty, int dist){
     OrderedPickStop * neworderpickstop = new OrderedPickStop(prodID , rID , lID , qty , dist);
     if(list.head == nullptr){
         list.head = neworderpickstop;
@@ -228,7 +220,7 @@ void appendOrderedStop(OrderedStopList& list, const std::string& prodID, const s
     }
 }
 
-bool removeAllocationByRack(AllocationList& list, const std::string& targetRackID) {
+bool removeAllocationByRack(AllocationList& list, const string& targetRackID) {
     if (list.head == nullptr) {
         return false;
     }
@@ -260,7 +252,7 @@ bool removeAllocationByRack(AllocationList& list, const std::string& targetRackI
     return false;
 }
 
-AllocationNode * bestrack(const std::string& currentloc , AllocationNode * n1 , AllocationNode * n2 , LocalWarehouseGraph & graph){
+AllocationNode * bestrack(const string& currentloc , AllocationNode * n1 , AllocationNode * n2 , LocalWarehouseGraph & graph){
     if (n1 == nullptr && n2 == nullptr) return nullptr;
     if (n1 == nullptr) return n2;
     if (n2 == nullptr) return n1;
@@ -275,7 +267,7 @@ AllocationNode * bestrack(const std::string& currentloc , AllocationNode * n1 , 
     if (d1 < d2) return n1;
     if (d2 < d1) return n2;
 
-    // Tie-breaker by rackID for determinism
+    // -- Break equal distance ties alphabetically by rack ID
     if (n1->rackID < n2->rackID) return n1;
     if (n2->rackID < n1->rackID) return n2;
     return n1;
@@ -283,8 +275,8 @@ AllocationNode * bestrack(const std::string& currentloc , AllocationNode * n1 , 
 
 bool orderStopsByNearestReachable(
     const AllocationList& allocations,
-    const std::string& prodID,
-    const std::string& startLocationID,
+    const string& prodID,
+    const string& startLocationID,
     const LocalWarehouseGraph& graph,
     OrderedStopList& orderedOut
                                   ){
@@ -295,7 +287,7 @@ bool orderStopsByNearestReachable(
     if(startLocationID.empty()){
         return false;
     }
-    std::string currentLocation = startLocationID;
+    string currentLocation = startLocationID;
 
     AllocationList working;
     working.head = nullptr;
@@ -347,7 +339,7 @@ bool orderStopsByNearestReachable(
     return orderedOut.stopCount > 0;
 }
 
-//step 3 split stops into trips
+// -- Multi-trip splitting functions
 
 PickingTripList::~PickingTripList(){
     clearPickingTripList(*this);
@@ -372,7 +364,7 @@ void clearPickingTripList(PickingTripList& tripList){
     tripList.tripCount = 0;
 }
 
-void appendStopToTrip(PickingTripNode* trip, const std::string& prodID, const std::string& rID, const std::string& lID, int qty, int legDist){
+void appendStopToTrip(PickingTripNode* trip, const string& prodID, const string& rID, const string& lID, int qty, int legDist){
     if(trip == nullptr){
         return;
     }
@@ -390,7 +382,7 @@ void appendStopToTrip(PickingTripNode* trip, const std::string& prodID, const st
     trip->totalTripDistance += legDist;
 }
 
-void appendTripNode(PickingTripList& tripList, const std::string& startLoc, const std::string& endLoc){
+void appendTripNode(PickingTripList& tripList, const string& startLoc, const string& endLoc){
     int nextTripNum = tripList.tripCount + 1;
     PickingTripNode * newTrip = new PickingTripNode(nextTripNum, startLoc, endLoc);
     if(tripList.head == nullptr){
@@ -408,7 +400,7 @@ void appendTripNode(PickingTripList& tripList, const std::string& startLoc, cons
 bool splitStopsIntoTrips(
     const OrderedStopList& orderedStops,
     int robotCapacity,
-    const std::string& packingStationID,
+    const string& packingStationID,
     const LocalWarehouseGraph& graph,
     PickingTripList& tripsOut
                          ){
@@ -429,7 +421,7 @@ bool splitStopsIntoTrips(
         }
         int unitsLeft = currStop->pickQty;
         while(unitsLeft > 0){
-            //trip is full so return to packing station
+            // -- Return to packing station before starting next trip when full
             if(remainingCap == 0){
                 int returnDist = graph.getShortestDistance(currentLoc, packingStationID);
                 if(returnDist == -1){
@@ -456,7 +448,7 @@ bool splitStopsIntoTrips(
         }
         currStop = currStop->next;
     }
-    //last trip return to packing station
+    // -- Route final trip back to packing station
     int finalReturnDist = graph.getShortestDistance(currentLoc, packingStationID);
     if(finalReturnDist == -1){
         clearPickingTripList(tripsOut);
@@ -466,7 +458,7 @@ bool splitStopsIntoTrips(
     return tripsOut.tripCount > 0;
 }
 
-//step 4 full order plan & robot selection
+// -- Order-level planning and best robot selection
 
 PickingPlan::~PickingPlan(){
     clear();
@@ -489,7 +481,7 @@ void PickingPlan::clear(){
     isValid = false;
 }
 
-//formula: distance * rate * (1 + 0.5 * carriedWeight / maxCapacity)
+// -- Compute weighted leg battery consumption
 double calcLegBattery(int distance, double rate, double carriedWeight, double maxCapacity){
     if(distance <= 0 || maxCapacity <= 0.0){
         return 0.0;
@@ -497,29 +489,33 @@ double calcLegBattery(int distance, double rate, double carriedWeight, double ma
     return distance * rate * (1.0 + 0.5 * (carriedWeight / maxCapacity));
 }
 
-//collect all product allocations for an order and sort by nearest rack
+// -- Collect all product rack allocations and sort stops greedily by nearest rack
 bool buildOrderOrderedStops(
     const OrderNode* order,
-    const std::string& startLocationID,
+    const string& startLocationID,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
-    OrderedStopList& orderedOut
+    OrderedStopList& orderedOut,
+    bool allowPartialOnShortage
 ){
     clearOrderedStopList(orderedOut);
     if(order == nullptr || order->itemsHead == nullptr || startLocationID.empty()){
         return false;
     }
 
-    //pool of unsorted stops across all products in the order
+    // -- Gather unsorted candidate stops across all order items
     OrderedStopList pool;
     OrderItemNode * item = order->itemsHead;
     while(item){
         int needed = item->requiredQty - item->deliveredQty;
         if(needed > 0){
             AllocationList itemAlloc;
-            if(!allocateRacksForProduct(item->prodID, needed, startLocationID, inventory, graph, itemAlloc)){
-                clearOrderedStopList(pool);
-                return false;
+            bool fullAlloc = allocateRacksForProduct(item->prodID, needed, startLocationID, inventory, graph, itemAlloc);
+            if(!fullAlloc && (!allowPartialOnShortage || itemAlloc.totalAllocated <= 0)){
+                if(!allowPartialOnShortage){
+                    clearOrderedStopList(pool);
+                    return false;
+                }
             }
             AllocationNode * aNode = itemAlloc.head;
             while(aNode){
@@ -536,7 +532,7 @@ bool buildOrderOrderedStops(
         return false;
     }
 
-    //greedy nearest rack ordering across the whole order
+    // -- Order pooled stops greedily by shortest travel distance
     string currentLoc = startLocationID;
     while(pool.head != nullptr){
         OrderedPickStop * prevBest = nullptr;
@@ -575,7 +571,7 @@ bool buildOrderOrderedStops(
         orderedOut.totalUnits += bestStop->pickQty;
         currentLoc = bestStop->locationID;
 
-        //unlink bestStop from pool
+        // -- Unlink chosen stop from temporary pool
         if(prevBest == nullptr){
             pool.head = bestStop->next;
         }else{
@@ -590,13 +586,14 @@ bool buildOrderOrderedStops(
     return orderedOut.stopCount > 0;
 }
 
-//build multi-trip plan with kg capacity and battery calculation for one robot
+// -- Build capacity-bounded trips and battery estimates for a candidate robot
 bool buildRobotPickingPlan(
     const LocalRobot* robot,
     const OrderNode* order,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
-    PickingPlan& planOut
+    PickingPlan& planOut,
+    bool allowPartialOnShortage
 ){
     planOut.clear();
     if(robot == nullptr || order == nullptr){
@@ -604,14 +601,14 @@ bool buildRobotPickingPlan(
     }
 
     OrderedStopList orderedStops;
-    if(!buildOrderOrderedStops(order, robot->currentLocationID, inventory, graph, orderedStops)){
+    if(!buildOrderOrderedStops(order, robot->currentLocationID, inventory, graph, orderedStops, allowPartialOnShortage)){
         return false;
     }
 
     planOut.orderID = order->orderID;
     planOut.assignedRobotID = robot->robotID;
 
-    //trip 1 starts at robot current location
+    // -- Start first trip from the robot's current warehouse location
     appendTripNode(planOut.trips, robot->currentLocationID, "");
     PickingTripNode * currentTrip = planOut.trips.tail;
     string currentLoc = robot->currentLocationID;
@@ -630,9 +627,9 @@ bool buildRobotPickingPlan(
         int unitsLeft = stop->pickQty;
         while(unitsLeft > 0){
             double freeCap = robot->maxCapacity - carriedWeight;
-            int canFit = (int)(freeCap / prod->unitWeight);
+            int canFit = (int)((freeCap + 1e-9) / prod->unitWeight);
 
-            //if even 1 unit cant fit go unload at nearest packing station
+            // -- Return to nearest packing station to unload when capacity cannot fit another unit
             if(canFit <= 0){
                 int packDist = -1;
                 string packLoc = graph.getNearestPackingStation(currentLoc, packDist);
@@ -644,7 +641,7 @@ bool buildRobotPickingPlan(
                 currentTrip->totalTripDistance += packDist;
                 tripBattery += calcLegBattery(packDist, rate, carriedWeight, robot->maxCapacity);
 
-                //record trip meta
+                // -- Record weight and battery metadata for completed trip
                 TripMetaNode * meta = new TripMetaNode(currentTrip->tripNumber, carriedWeight, tripBattery);
                 if(planOut.metaHead == nullptr){
                     planOut.metaHead = meta;
@@ -654,7 +651,7 @@ bool buildRobotPickingPlan(
                     planOut.metaTail = meta;
                 }
 
-                //start next trip from packing station
+                // -- Start next trip from packing station with zero load
                 appendTripNode(planOut.trips, packLoc, "");
                 currentTrip = planOut.trips.tail;
                 currentLoc = packLoc;
@@ -670,7 +667,7 @@ bool buildRobotPickingPlan(
                 return false;
             }
 
-            //battery before loading new units at this stop
+            // -- Add travel battery cost using weight carried prior to this pickup
             tripBattery += calcLegBattery(legDist, rate, carriedWeight, robot->maxCapacity);
             appendStopToTrip(currentTrip, stop->prodID, stop->rackID, stop->locationID, takeQty, legDist);
 
@@ -682,7 +679,7 @@ bool buildRobotPickingPlan(
         stop = stop->next;
     }
 
-    //route final trip to nearest packing station
+    // -- End final trip at nearest packing station
     int finalPackDist = -1;
     string finalPackLoc = graph.getNearestPackingStation(currentLoc, finalPackDist);
     if(finalPackLoc.empty() || finalPackDist < 0){
@@ -702,7 +699,7 @@ bool buildRobotPickingPlan(
         planOut.metaTail = lastMeta;
     }
 
-    //sum totals across all trips
+    // -- Accumulate total plan distance and estimated battery usage
     PickingTripNode * t = planOut.trips.head;
     TripMetaNode * m = planOut.metaHead;
     while(t && m){
@@ -717,32 +714,43 @@ bool buildRobotPickingPlan(
 }
 
 void displayPickingPlan(const PickingPlan& plan){
-    cout << "\n========================================\n";
-    cout << "PICKING PLAN FOR ORDER: " << plan.orderID << "\n";
-    cout << "Assigned Robot: " << plan.assignedRobotID << "\n";
-    cout << "Total Trips: " << plan.trips.tripCount << "\n";
-    cout << "Total Distance: " << plan.totalPlanDistance << " units\n";
-    cout << "Estimated Battery: " << plan.totalEstimatedBattery << "%\n";
-    cout << "========================================\n";
+    ostringstream batStr;
+    batStr << fixed << setprecision(1) << plan.totalEstimatedBattery;
+
+    UI::printSectionBanner("PICKING PLAN FOR ORDER : " + plan.orderID);
+    UI::printRow("Assigned Robot    : " + UI::accent() + plan.assignedRobotID + UI::reset());
+    UI::printRow("Total Trips       : " + to_string(plan.trips.tripCount));
+    UI::printRow("Total Distance    : " + to_string(plan.totalPlanDistance) + " units");
+    UI::printRow("Estimated Battery : " + UI::warnColor() + batStr.str() + "%" + UI::reset());
+    UI::drawDecoration('+', '-', '+');
 
     PickingTripNode * t = plan.trips.head;
     TripMetaNode * m = plan.metaHead;
     while(t && m){
-        cout << "Trip " << t->tripNumber << " (" << t->startLocationID << " -> " << t->endLocationID << "):\n";
+        ostringstream tw, tb;
+        tw << fixed << setprecision(1) << m->tripWeight;
+        tb << fixed << setprecision(1) << m->tripBattery;
+
+        UI::printRow(UI::infoColor() + "Trip " + to_string(t->tripNumber) + UI::reset() +
+                     " (" + t->startLocationID + " -> " + t->endLocationID + ")");
         OrderedPickStop * s = t->stopsHead;
         while(s){
-            cout << "  - Rack " << s->rackID << " (" << s->locationID << "): Collect "
-                 << s->prodID << " x " << s->pickQty << " (leg dist: " << s->legDistance << ")\n";
+            UI::printRow("   - Rack " + UI::accent() + s->rackID + UI::reset() +
+                         " (" + s->locationID + "): Collect " + s->prodID + " x " + to_string(s->pickQty) +
+                         "  [leg: " + to_string(s->legDistance) + "m]");
             s = s->next;
         }
-        cout << "  Trip Weight: " << m->tripWeight << " kg | Trip Dist: " << t->totalTripDistance
-             << " | Est Battery: " << m->tripBattery << "%\n";
+        UI::printRow("   Trip Weight: " + tw.str() + " kg | Distance: " + to_string(t->totalTripDistance) +
+                     "m | Est. Battery: " + tb.str() + "%");
+        if(t->next)
+            UI::drawDecoration('|', '-', '|');
         t = t->next;
         m = m->next;
     }
+    UI::drawDecoration('_', '=', '_');
 }
 
-//robot selection rule + all-or-nothing reservation
+// -- Select best robot for first serviceable order and reserve stock atomically
 bool selectBestRobotAndGeneratePlan(
     LocalOrderQueue& orderQueue,
     LocalInventoryTree& inventory,
@@ -756,15 +764,17 @@ bool selectBestRobotAndGeneratePlan(
 
     OrderNode * currOrder = orderQueue.peekFront();
     if(currOrder == nullptr){
-        cout << "No pending orders in queue.\n";
+        UI::printWarning("No pending orders in queue.");
         return false;
     }
 
     while(currOrder != nullptr){
-        //check total order weight and max single item weight
+        // -- Compute total weight, maximum unit weight, and stock shortage status
         double totalWeight = 0.0;
         double maxUnitWeight = 0.0;
         bool productMissing = false;
+        bool hasShortage = false;
+        int totalAvailForOrder = 0;
 
         OrderItemNode * item = currOrder->itemsHead;
         while(item){
@@ -774,20 +784,56 @@ bool selectBestRobotAndGeneratePlan(
                 break;
             }
             int needed = item->requiredQty - item->deliveredQty;
-            totalWeight += needed * prod->unitWeight;
-            if(prod->unitWeight > maxUnitWeight){
-                maxUnitWeight = prod->unitWeight;
+            if(needed > 0){
+                int availSum = 0;
+                PlanRackEntry * rk = prod->rackHead;
+                while(rk){
+                    int avail = rk->totalQty - rk->reservedQty;
+                    if(avail > 0 && !graph.getRackLocation(rk->rackID).empty()){
+                        availSum += avail;
+                    }
+                    rk = rk->next;
+                }
+                if(availSum < needed){
+                    hasShortage = true;
+                    UI::printWarning("Stock shortage for Order " + currOrder->orderID + ": " +
+                                     item->prodID + " requests " + to_string(needed) +
+                                     ", available " + to_string(availSum) + ".");
+                }
+                int allocExpected = (availSum < needed) ? availSum : needed;
+                totalAvailForOrder += allocExpected;
+                if(allocExpected > 0){
+                    totalWeight += allocExpected * prod->unitWeight;
+                    if(prod->unitWeight > maxUnitWeight){
+                        maxUnitWeight = prod->unitWeight;
+                    }
+                }
             }
             item = item->next;
         }
 
         if(productMissing){
-            cout << "Order " << currOrder->orderID << " skipped: product not found in inventory.\n";
+            UI::printWarning("Order " + currOrder->orderID + " skipped: product not found in inventory.");
             currOrder = orderQueue.getNextPending(currOrder);
             continue;
         }
 
-        //evaluate all available & eligible robots
+        bool allowPartial = false;
+        if(hasShortage){
+            if(totalAvailForOrder <= 0){
+                UI::printWarning("Order " + currOrder->orderID + " has zero available stock; leaving Pending in queue.");
+                currOrder = orderQueue.getNextPending(currOrder);
+                continue;
+            }
+            if(!InputHelper::readYesNo("Stock shortage detected. Reserve available quantity only for Order " + currOrder->orderID + "? (y/n): ")){
+                UI::printInfo("Order " + currOrder->orderID + " left Pending in queue.");
+                currOrder = orderQueue.getNextPending(currOrder);
+                continue;
+            }
+            allowPartial = true;
+        }
+
+        // -- Evaluate every available eligible robot
         LocalRobot * bestRobot = nullptr;
         PickingPlan bestPlan;
         bool hadBatteryIssue = false;
@@ -798,8 +844,8 @@ bool selectBestRobotAndGeneratePlan(
             if(r->status == "Available" && r->isEligibleForOrder(totalWeight, maxUnitWeight) && maxUnitWeight <= r->maxCapacity){
                 hadEligibleRobot = true;
                 PickingPlan tempPlan;
-                if(buildRobotPickingPlan(r, currOrder, inventory, graph, tempPlan)){
-                    //10% safety reserve check
+                if(buildRobotPickingPlan(r, currOrder, inventory, graph, tempPlan, allowPartial)){
+                    // -- Ensure at least 10 percent battery reserve remains
                     if(r->batteryLevel >= tempPlan.totalEstimatedBattery + 10.0){
                         bool isBetter = false;
                         if(bestRobot == nullptr){
@@ -814,7 +860,7 @@ bool selectBestRobotAndGeneratePlan(
 
                         if(isBetter){
                             bestRobot = r;
-                            //move plan contents into bestPlan
+                            // -- Transfer winning plan pointers into bestPlan
                             bestPlan.clear();
                             bestPlan.orderID = tempPlan.orderID;
                             bestPlan.assignedRobotID = tempPlan.assignedRobotID;
@@ -842,29 +888,26 @@ bool selectBestRobotAndGeneratePlan(
         }
 
         if(bestRobot == nullptr){
-            cout << "Order " << currOrder->orderID << " cannot be planned right now: ";
             if(!hadEligibleRobot){
-                cout << "stock shortage, capacity limit, or no eligible available robot.\n";
+                UI::printWarning("Order " + currOrder->orderID + " skipped: stock shortage, capacity limit, or no eligible available robot.");
             }else if(hadBatteryIssue){
-                cout << "eligible robots have insufficient battery (send robots to charging station).\n";
+                UI::printWarning("Order " + currOrder->orderID + " skipped: eligible robots lack battery + 10% reserve (send to charging).");
             }else{
-                cout << "stock shortage or unreachable racks.\n";
+                UI::printWarning("Order " + currOrder->orderID + " skipped: stock shortage or unreachable racks.");
             }
-            //skipped order keeps its position in queue
+            // -- Keep skipped order in pending queue and try the next order
             currOrder = orderQueue.getNextPending(currOrder);
             continue;
         }
 
         displayPickingPlan(bestPlan);
-        cout << "Confirm and reserve inventory for Order " << currOrder->orderID << "? (y/n): ";
-        char confirm;
-        cin >> confirm;
-        if(confirm != 'y' && confirm != 'Y'){
-            cout << "Plan cancelled by user.\n";
+        cout << '\n';
+        if(!InputHelper::readYesNo("Confirm and reserve inventory for Order " + currOrder->orderID + "? (y/n): ")){
+            UI::printInfo("Plan cancelled by user. Order remains Pending.");
             return false;
         }
 
-        //all-or-nothing reservation
+        // -- Reserve stock across all stops using all-or-nothing rollback
         bool allReserved = true;
         PickingTripNode * t = bestPlan.trips.head;
         while(t && allReserved){
@@ -881,17 +924,18 @@ bool selectBestRobotAndGeneratePlan(
 
         if(!allReserved){
             inventory.releaseOrderReservations(currOrder->orderID);
-            cout << "Reservation failed (all-or-nothing rollback). Order left Pending.\n";
+            UI::printError("Reservation failed (all-or-nothing rollback). Order left Pending.");
             return false;
         }
 
-        //update statuses & remove from pending queue
+        // -- Mark reserved before assignment, update statuses, and dequeue order
+        currOrder->status = "Reserved";
         currOrder->status = "Assigned";
         currOrder->assignedRobotID = bestRobot->robotID;
         orderQueue.removeOrder(currOrder->orderID);
         fleet.assignRobot(bestRobot->robotID, currOrder->orderID);
 
-        //transfer bestPlan to finalPlanOut
+        // -- Transfer finalized plan ownership into output parameter
         finalPlanOut.clear();
         finalPlanOut.orderID = bestPlan.orderID;
         finalPlanOut.assignedRobotID = bestPlan.assignedRobotID;

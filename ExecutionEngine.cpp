@@ -1,17 +1,9 @@
 
-//
-//  ExecutionEngine.cpp
-//  RoboFlow WMS
-//
-//  Created by Ubaid Afzal on 20/11/2026.
-//
+// -- Execution engine functions
 
-#include "Library.h"
+#include "library.h"
 #include "ExecutionEngine.h"
-
-using std::cout;
-using std::cin;
-using std::string;
+#include "InputHelper.h"
 
 PickingTripNode* getNextUnexecutedTrip(PickingPlan& plan, TripMetaNode*& metaOut){
     PickingTripNode * t = plan.trips.head;
@@ -28,14 +20,14 @@ PickingTripNode* getNextUnexecutedTrip(PickingPlan& plan, TripMetaNode*& metaOut
     return nullptr;
 }
 
-//phase 1 validate first before changing any data
+// -- Validate all constraints before mutating state
 bool validateTripBeforeExecution(
     const PickingTripNode* trip,
     const TripMetaNode* meta,
     const LocalRobot* robot,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
-    std::string& failReason
+    string& failReason
 ){
     if(trip == nullptr || meta == nullptr || robot == nullptr){
         failReason = "Missing trip or robot record.";
@@ -58,7 +50,7 @@ bool validateTripBeforeExecution(
         return false;
     }
 
-    //check all legs are still OPEN and stock is intact
+    // -- Verify each route leg is open and rack stock is reserved
     string prevLoc = trip->startLocationID;
     OrderedPickStop * s = trip->stopsHead;
     while(s){
@@ -72,7 +64,7 @@ bool validateTripBeforeExecution(
                 failReason = "Product " + s->prodID + " missing from inventory.";
                 return false;
             }
-            RackEntry * r = prod->rackHead;
+            PlanRackEntry * r = prod->rackHead;
             bool foundRack = false;
             while(r){
                 if(r->rackID == s->rackID){
@@ -94,7 +86,7 @@ bool validateTripBeforeExecution(
         s = s->next;
     }
 
-    //check final leg to packing station
+    // -- Verify final return leg to packing station
     if(!graph.isRouteStillOpen(prevLoc, trip->endLocationID) || graph.getShortestDistance(prevLoc, trip->endLocationID) < 0){
         failReason = "Pathway to packing station " + trip->endLocationID + " is blocked or unreachable.";
         return false;
@@ -111,30 +103,30 @@ bool executeNextTrip(
     const LocalWarehouseGraph& graph
 ){
     if(!plan.isValid || order == nullptr){
-        cout << "No valid active picking plan.\n";
+        UI::printWarning("No valid active picking plan.");
         return false;
     }
 
     TripMetaNode * meta = nullptr;
     PickingTripNode * trip = getNextUnexecutedTrip(plan, meta);
     if(trip == nullptr){
-        cout << "All trips in this plan are already executed.\n";
+        UI::printInfo("All trips in this plan are already executed.");
         return false;
     }
 
     LocalRobot * robot = fleet.searchRobot(plan.assignedRobotID);
     string failReason = "";
 
-    //validate first
+    // -- Run pre-execution validation checks
     if(!validateTripBeforeExecution(trip, meta, robot, inventory, graph, failReason)){
-        cout << "Trip execution aborted: " << failReason << "\n";
+        UI::printError("Trip execution aborted: " + failReason);
         return false;
     }
 
-    //phase 2 now apply changes (never push to undo stack)
+    // -- Commit stock picks without pushing execution actions to undo stack
     OrderedPickStop * s = trip->stopsHead;
     while(s){
-        //visited flag prevents double deduction
+        // -- Skip already-visited stops to avoid double stock deduction
         if(!s->visited){
             inventory.commitPickedStock(s->prodID, s->rackID, order->orderID, s->pickQty);
             s->visited = true;
@@ -151,15 +143,16 @@ bool executeNextTrip(
         s = s->next;
     }
 
-    //update robot location & battery
+    // -- Update robot location and remaining battery
     robot->currentLocationID = trip->endLocationID;
     robot->batteryLevel -= meta->tripBattery;
     if(robot->batteryLevel < 0.0) robot->batteryLevel = 0.0;
     meta->isExecuted = true;
 
-    cout << "Trip " << trip->tripNumber << " completed! Delivered to " << trip->endLocationID << ".\n";
+    cout << '\n';
+    UI::printSuccess("Trip " + to_string(trip->tripNumber) + " completed! Delivered to packing station " + trip->endLocationID + ".");
 
-    //check if entire order is delivered
+    // -- Determine whether all order items are delivered
     bool orderDone = true;
     OrderItemNode * item = order->itemsHead;
     while(item){
@@ -176,21 +169,24 @@ bool executeNextTrip(
         order->status = "Partially Fulfilled";
     }
 
-    //release robot after final trip
+    // -- Release robot and clear active plan once final trip completes
     TripMetaNode * nextMeta = nullptr;
     if(getNextUnexecutedTrip(plan, nextMeta) == nullptr){
         fleet.releaseRobot(robot->robotID);
         order->assignedRobotID = "";
-        cout << "Final trip finished. Robot " << robot->robotID << " released.\n";
+        UI::printSuccess("Final trip finished. Order " + order->orderID + " is " + order->status + ". Robot " + robot->robotID + " released.");
         if(robot->batteryLevel < 20.0){
-            cout << "ALERT: Robot " << robot->robotID << " battery is below 20% (" << robot->batteryLevel << "%). Needs charging!\n";
+            ostringstream bStr;
+            bStr << fixed << setprecision(1) << robot->batteryLevel;
+            UI::printWarning("Robot " + robot->robotID + " battery is below 20% (" + bStr.str() + "%). Needs charging!");
         }
+        plan.clear();
     }
 
     return true;
 }
 
-//recalculate route using dijkstra if pathway got blocked
+// -- Recalculate shortest open leg distances for a blocked trip
 bool recalculateTripRoute(
     PickingTripNode* trip,
     TripMetaNode* meta,
@@ -198,7 +194,7 @@ bool recalculateTripRoute(
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph
 ){
-    if(trip == nullptr || meta == nullptr || robot == nullptr){
+    if(trip == nullptr || meta == nullptr || robot == nullptr || meta->isExecuted){
         return false;
     }
 
@@ -213,7 +209,7 @@ bool recalculateTripRoute(
         if(!s->visited){
             int d = graph.getShortestDistance(prevLoc, s->locationID);
             if(d < 0){
-                cout << "Rack " << s->rackID << " (" << s->locationID << ") is now unreachable! Please Cancel Assignment.\n";
+                UI::printError("Rack " + s->rackID + " (" + s->locationID + ") is now unreachable! Please Cancel Assignment.");
                 return false;
             }
             s->legDistance = d;
@@ -232,7 +228,7 @@ bool recalculateTripRoute(
     int packDist = -1;
     string packLoc = graph.getNearestPackingStation(prevLoc, packDist);
     if(packLoc.empty() || packDist < 0){
-        cout << "No packing station reachable from " << prevLoc << "! Please Cancel Assignment.\n";
+        UI::printError("No packing station reachable from " + prevLoc + "! Please Cancel Assignment.");
         return false;
     }
 
@@ -245,11 +241,19 @@ bool recalculateTripRoute(
     meta->tripBattery = newBattery;
     meta->tripWeight = carriedWeight;
 
-    cout << "Route recalculated! New distance: " << newTotalDist << " | New est. battery: " << newBattery << "%\n";
+    // -- Update starting station of the next trip if packing destination changed
+    if(trip->next != nullptr && meta->next != nullptr && !meta->next->isExecuted && trip->next->startLocationID != packLoc){
+        trip->next->startLocationID = packLoc;
+    }
+
+    ostringstream bStr;
+    bStr << fixed << setprecision(1) << newBattery;
+    UI::printSuccess("Route recalculated! New distance: " + to_string(newTotalDist) +
+                     "m | New est. battery: " + bStr.str() + "%");
     return true;
 }
 
-//release uncollected reservations, free robot, return unstarted order to queue front
+// -- Cancel remaining unexecuted trips and restore robot and unstarted order
 void cancelAssignment(
     PickingPlan& plan,
     OrderNode* order,
@@ -261,7 +265,7 @@ void cancelAssignment(
         return;
     }
 
-    //only release stops not yet collected
+    // -- Release reservations only for stops not yet picked
     PickingTripNode * t = plan.trips.head;
     while(t){
         OrderedPickStop * s = t->stopsHead;
@@ -279,7 +283,7 @@ void cancelAssignment(
     }
     order->assignedRobotID = "";
 
-    //check if anything was already delivered
+    // -- Check whether any order items were already delivered
     bool anyDelivered = false;
     OrderItemNode * item = order->itemsHead;
     while(item){
@@ -293,10 +297,10 @@ void cancelAssignment(
     if(!anyDelivered){
         order->status = "Pending";
         orderQueue.pushFront(order);
-        cout << "Assignment cancelled. Order " << order->orderID << " returned to front of Pending queue.\n";
+        UI::printInfo("Assignment cancelled. Order " + order->orderID + " returned to front of Pending queue.");
     }else{
         order->status = "Partially Fulfilled";
-        cout << "Assignment cancelled. Already delivered items remain delivered.\n";
+        UI::printInfo("Assignment cancelled. Items already delivered remain completed.");
     }
 
     plan.clear();
@@ -317,24 +321,24 @@ void runExecutionSubMenu(
             break;
         }
 
-        cout << "\n--- EXECUTE PICKING TASK ---\n";
-        cout << "Order ID: " << plan.orderID << " | Robot: " << plan.assignedRobotID << "\n";
-        cout << "Next Trip: Trip " << nextTrip->tripNumber << " (" << nextTrip->startLocationID
-             << " -> " << nextTrip->endLocationID << ") | Dist: " << nextTrip->totalTripDistance
-             << " | Weight: " << meta->tripWeight << " kg | Est Battery: " << meta->tripBattery << "%\n";
-        cout << "1. Execute Trip\n";
-        cout << "2. Recalculate Route\n";
-        cout << "3. Cancel Assignment\n";
-        cout << "4. Assign but not execute now\n";
-        cout << "Choice: ";
+        ostringstream tw, tb;
+        tw << fixed << setprecision(1) << meta->tripWeight;
+        tb << fixed << setprecision(1) << meta->tripBattery;
 
-        int choice;
-        if(!(cin >> choice)){
-            cin.clear();
-            cin.ignore(10000, '\n');
-            cout << "Invalid input.\n";
-            continue;
-        }
+        UI::printSectionBanner("EXECUTE PICKING TASK : ORDER " + plan.orderID + " | ROBOT " + plan.assignedRobotID);
+        UI::printRow("Next Trip : Trip " + to_string(nextTrip->tripNumber) +
+                     " (" + nextTrip->startLocationID + " -> " + nextTrip->endLocationID + ")");
+        UI::printRow("Metrics   : Distance " + to_string(nextTrip->totalTripDistance) +
+                     "m | Load " + tw.str() + " kg | Est. Battery " + tb.str() + "%");
+        UI::drawDecoration('+', '-', '+');
+        UI::printRow(UI::accent() + "[ 1 ]" + UI::reset() + " Execute Trip                 - Validate & collect items for this trip");
+        UI::printRow(UI::accent() + "[ 2 ]" + UI::reset() + " Recalculate Route            - Re-run Dijkstra if pathways changed");
+        UI::printRow(UI::accent() + "[ 3 ]" + UI::reset() + " Cancel Assignment            - Free robot & release uncollected stock");
+        UI::printRow(UI::warnColor() + "[ 4 ]" + UI::reset() + " Assign But Execute Later     - Save plan & return to main menu");
+        UI::drawDecoration('_', '=', '_');
+        cout << '\n';
+
+        int choice = InputHelper::readIntInRange("Select execution action (1-4): ", 1, 4);
 
         if(choice == 1){
             executeNextTrip(plan, order, fleet, inventory, graph);
@@ -345,10 +349,8 @@ void runExecutionSubMenu(
             cancelAssignment(plan, order, fleet, inventory, orderQueue);
             break;
         }else if(choice == 4){
-            cout << "Plan saved. You can resume execution from Module 6 menu later.\n";
+            UI::printInfo("Plan saved. Resume anytime from Module 6 in the Main Menu.");
             break;
-        }else{
-            cout << "Invalid option.\n";
         }
     }
 }

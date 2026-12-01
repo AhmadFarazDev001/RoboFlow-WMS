@@ -1,40 +1,31 @@
-//
-//  PickingPlan.h
-//  RoboFlow WMS
-//
-//  Created by Ubaid Afzal on 20/11/2026.
-//
-
+// -- Written by Ubaid: Picking plan data structures, rack allocation, and robot scheduling
 #ifndef PICKINGPLAN_H
 #define PICKINGPLAN_H
 
-#include "Library.h"
+#include "library.h"
 
-// ============================================================================
-// LOCAL STUB STRUCTURES FOR STEP 1
-// (Lightweight interfaces; align with Ahmed's & Hamza's headers during merge)
-// ============================================================================
-
-struct RackEntry {
-    std::string rackID;
+struct PlanRackEntry {
+    string rackID;
     int totalQty;
     int reservedQty;
-    RackEntry* next;
+    PlanRackEntry* next;
 
-    RackEntry(const std::string& id, int total, int reserved, RackEntry* nxt = nullptr)
+    // -- Constructs a rack stock entry linked list node
+    PlanRackEntry(const string& id, int total, int reserved, PlanRackEntry* nxt = nullptr)
         : rackID(id), totalQty(total), reservedQty(reserved), next(nxt) {}
 };
 
 struct ProductNode {
-    std::string prodID;
-    std::string name;
+    string prodID;
+    string name;
     double unitWeight;
     int reorderLevel;
-    RackEntry* rackHead;
+    PlanRackEntry* rackHead;
     ProductNode* left;
     ProductNode* right;
 
-    ProductNode(const std::string& id, const std::string& prodName, double weight, int reorder)
+    // -- Constructs a product node for the mirror inventory BST
+    ProductNode(const string& id, const string& prodName, double weight, int reorder)
         : prodID(id), name(prodName), unitWeight(weight), reorderLevel(reorder),
           rackHead(nullptr), left(nullptr), right(nullptr) {}
 };
@@ -42,10 +33,11 @@ struct ProductNode {
 struct LocalInventoryTree {
     ProductNode* root;
 
+    // -- Initializes an empty mirror inventory tree
     LocalInventoryTree() : root(nullptr) {}
 
-    // Standard BST/AVL lookup by ProductID
-    ProductNode* searchProduct(const std::string& prodID) const {
+    // -- Searches the binary search tree for a product node by ID
+    ProductNode* searchProduct(const string& prodID) const {
         ProductNode* cur = root;
         while (cur != nullptr) {
             if (prodID == cur->prodID) return cur;
@@ -54,41 +46,43 @@ struct LocalInventoryTree {
         return nullptr;
     }
 
-    //inventory hooks for module 5 & 6
-    virtual bool reserveStock(const std::string& prodID, const std::string& rackID, const std::string& orderID, int qty) { return false; }
-    virtual void releaseOrderReservations(const std::string& orderID) {}
-    virtual void releaseSingleStopReservation(const std::string& prodID, const std::string& rackID, const std::string& orderID, int qty) {}
-    virtual bool commitPickedStock(const std::string& prodID, const std::string& rackID, const std::string& orderID, int qty) { return false; }
+    // -- Reserves stock on a specific rack for an order
+    virtual bool reserveStock(const string& prodID, const string& rackID, const string& orderID, int qty) { (void)prodID; (void)rackID; (void)orderID; (void)qty; return false; }
+    // -- Releases all stock reservations associated with an order
+    virtual void releaseOrderReservations(const string& orderID) { (void)orderID; }
+    // -- Releases a reservation from one single rack stop
+    virtual void releaseSingleStopReservation(const string& prodID, const string& rackID, const string& orderID, int qty) { (void)prodID; (void)rackID; (void)orderID; (void)qty; }
+    // -- Commits picked stock on a rack after order delivery
+    virtual bool commitPickedStock(const string& prodID, const string& rackID, const string& orderID, int qty) { (void)prodID; (void)rackID; (void)orderID; (void)qty; return false; }
+    // -- Virtual destructor for inventory adapter cleanup
     virtual ~LocalInventoryTree() {}
 };
 
 struct LocalWarehouseGraph {
-    // Maps rackID ("RK01") -> warehouse locationID ("L04")
-    virtual std::string getRackLocation(const std::string& rackID) const = 0;
+    // -- Returns the location ID assigned to a rack
+    virtual string getRackLocation(const string& rackID) const = 0;
 
-    // Returns shortest OPEN Dijkstra distance from startLoc to endLoc,
-    // or -1 if unreachable / invalid location
-    virtual int getShortestDistance(const std::string& startLoc, const std::string& endLoc) const = 0;
+    // -- Computes shortest OPEN distance between two locations or -1
+    virtual int getShortestDistance(const string& startLoc, const string& endLoc) const = 0;
 
-    //graph hooks for packing station & open pathway validation
-    virtual std::string getNearestPackingStation(const std::string& fromLoc, int& outDist) const { outDist = -1; return ""; }
-    virtual bool isRouteStillOpen(const std::string& startLoc, const std::string& endLoc) const { return true; }
+    // -- Finds the nearest reachable packing station and outputs its distance
+    virtual string getNearestPackingStation(const string& fromLoc, int& outDist) const { (void)fromLoc; outDist = -1; return ""; }
+    // -- Checks whether an open route exists between two locations
+    virtual bool isRouteStillOpen(const string& startLoc, const string& endLoc) const { (void)startLoc; (void)endLoc; return true; }
 
+    // -- Virtual destructor for graph adapter cleanup
     virtual ~LocalWarehouseGraph() {}
 };
 
-// ============================================================================
-// STEP 1: DETERMINISTIC RACK ALLOCATION DATA STRUCTURES & DECLARATIONS
-// ============================================================================
-
 struct AllocationNode {
-    std::string rackID;
-    std::string locationID;
+    string rackID;
+    string locationID;
     int allocatedQty;
     int distanceFromRef;
     AllocationNode* next;
 
-    AllocationNode(const std::string& rID, const std::string& lID, int qty, int dist)
+    // -- Constructs a rack allocation node with distance and quantity
+    AllocationNode(const string& rID, const string& lID, int qty, int dist)
         : rackID(rID), locationID(lID), allocatedQty(qty), distanceFromRef(dist), next(nullptr) {}
 };
 
@@ -99,21 +93,24 @@ public:
     int totalAllocated;
     bool isFullyAllocated;
 
+    // -- Initializes an empty rack allocation list
     AllocationList()
         : head(nullptr), tail(nullptr), totalAllocated(0), isFullyAllocated(false) {}
 
+    // -- Frees all allocation nodes stored in the list
     ~AllocationList();
 };
 
 struct CandidateRack {
-    std::string rackID;
-    std::string locationID;
+    string rackID;
+    string locationID;
     int availableQty;
     int distance;
     bool used;
     CandidateRack* next;
 
-    CandidateRack(const std::string& rID, const std::string& lID, int avail, int dist)
+    // -- Constructs a candidate rack record for nearest-rack sorting
+    CandidateRack(const string& rID, const string& lID, int avail, int dist)
         : rackID(rID), locationID(lID), availableQty(avail), distance(dist), used(false), next(nullptr) {}
 };
 
@@ -122,73 +119,73 @@ public:
     CandidateRack* head;
     CandidateRack* tail;
 
+    // -- Initializes an empty candidate rack list
     CandidateList() : head(nullptr), tail(nullptr) {}
+    // -- Frees all candidate rack nodes
     ~CandidateList();
 };
 
-// Step 1 linked-list & memory cleanup helpers
-void appendAllocationNode(AllocationList& list, const std::string& rID, const std::string& lID, int qty, int dist);
+// -- Appends a rack allocation entry to an allocation list
+void appendAllocationNode(AllocationList& list, const string& rID, const string& lID, int qty, int dist);
+// -- Frees all nodes in an allocation list and resets counters
 void clearAllocationList(AllocationList& list);
+// -- Frees all nodes in a candidate rack list
 void clearCandidateList(CandidateRack*& head);
 
-// Module 5 - Step 1: Deterministic Rack Allocation Rule
+// -- Allocates required product stock across nearest reachable racks
 bool allocateRacksForProduct(
-    const std::string& prodID,
+    const string& prodID,
     int reqQty,
-    const std::string& refLocationID,
+    const string& refLocationID,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
     AllocationList& outList
 );
 
-// ============================================================================
-// STEP 2: NEAREST-REACHABLE-RACK VISIT ORDERING & MULTI-TRIP SPLITTING
-// ============================================================================
-
-// Represents a single ordered stop along a picking route or trip
 struct OrderedPickStop {
-    std::string prodID;
-    std::string rackID;
-    std::string locationID;
+    string prodID;
+    string rackID;
+    string locationID;
     int pickQty;
-    int legDistance;          // Shortest distance from previous location to this stop
+    int legDistance;
     bool visited;
     OrderedPickStop* next;
 
-    OrderedPickStop(const std::string& pID, const std::string& rID, const std::string& lID, int qty, int dist)
+    // -- Constructs an ordered pick stop node along a route
+    OrderedPickStop(const string& pID, const string& rID, const string& lID, int qty, int dist)
         : prodID(pID), rackID(rID), locationID(lID), pickQty(qty), legDistance(dist), visited(false), next(nullptr) {}
 };
 
-// Custom linked list of ordered picking stops
 struct OrderedStopList {
     OrderedPickStop* head;
     OrderedPickStop* tail;
     int stopCount;
     int totalUnits;
 
+    // -- Initializes an empty ordered pick stop list
     OrderedStopList()
         : head(nullptr), tail(nullptr), stopCount(0), totalUnits(0) {}
 
+    // -- Frees all ordered pick stops in the list
     ~OrderedStopList();
 };
 
-// Represents one trip from the current/packing location across one or more racks
 struct PickingTripNode {
-    int tripNumber;               // 1-based trip index
-    std::string startLocationID;
-    std::string endLocationID;    // Packing/drop-off station ID
+    int tripNumber;
+    string startLocationID;
+    string endLocationID;
     OrderedPickStop* stopsHead;
     OrderedPickStop* stopsTail;
     int tripUnits;
     int totalTripDistance;
     PickingTripNode* next;
 
-    PickingTripNode(int num, const std::string& startLoc, const std::string& endLoc)
+    // -- Constructs a single trip node from start location to packing drop-off
+    PickingTripNode(int num, const string& startLoc, const string& endLoc)
         : tripNumber(num), startLocationID(startLoc), endLocationID(endLoc),
           stopsHead(nullptr), stopsTail(nullptr), tripUnits(0), totalTripDistance(0), next(nullptr) {}
 };
 
-// Custom linked list of split trips for a picking plan
 class PickingTripList {
 public:
     PickingTripNode* head;
@@ -196,100 +193,117 @@ public:
     int tripCount;
     int totalPlannedUnits;
 
+    // -- Initializes an empty list of planned picking trips
     PickingTripList()
         : head(nullptr), tail(nullptr), tripCount(0), totalPlannedUnits(0) {}
 
+    // -- Frees all trip nodes and their nested pick stops
     ~PickingTripList();
 };
 
-// Step 2 linked-list & memory cleanup helpers
-void appendOrderedStop(OrderedStopList& list, const std::string& prodID, const std::string& rID, const std::string& lID, int qty, int dist);
+// -- Appends a pick stop node to an ordered stop list
+void appendOrderedStop(OrderedStopList& list, const string& prodID, const string& rID, const string& lID, int qty, int dist);
+// -- Clears and deallocates all stops in an ordered stop list
 void clearOrderedStopList(OrderedStopList& list);
 
-void appendStopToTrip(PickingTripNode* trip, const std::string& prodID, const std::string& rID, const std::string& lID, int qty, int legDist);
-void appendTripNode(PickingTripList& tripList, const std::string& startLoc, const std::string& endLoc);
+// -- Appends a pick stop to a specific trip node and updates trip totals
+void appendStopToTrip(PickingTripNode* trip, const string& prodID, const string& rID, const string& lID, int qty, int legDist);
+// -- Appends a new trip node to a picking trip list
+void appendTripNode(PickingTripList& tripList, const string& startLoc, const string& endLoc);
+// -- Clears and frees all trips in a picking trip list
 void clearPickingTripList(PickingTripList& tripList);
 
-bool removeAllocationByRack(AllocationList& list, const std::string& targetRackID);
+// -- Removes an allocation node matching a target rack ID
+bool removeAllocationByRack(AllocationList& list, const string& targetRackID);
 
-// Orders allocated rack stops by nearest reachable rack from startLocationID
+// -- Greedily orders allocated rack stops by nearest reachable location
 bool orderStopsByNearestReachable(
     const AllocationList& allocations,
-    const std::string& prodID,
-    const std::string& startLocationID,
+    const string& prodID,
+    const string& startLocationID,
     const LocalWarehouseGraph& graph,
     OrderedStopList& orderedOut
 );
 
-// Splits ordered stops into multi-trip routes based on robot carry capacity
+// -- Splits ordered stops into capacity-bounded trips ending at a packing station
 bool splitStopsIntoTrips(
     const OrderedStopList& orderedStops,
     int robotCapacity,
-    const std::string& packingStationID,
+    const string& packingStationID,
     const LocalWarehouseGraph& graph,
     PickingTripList& tripsOut
 );
 
-// ============================================================================
-// STEP 3: MODULE 5 - ROBOT SELECTION & PICKING PLAN GENERATION
-// ============================================================================
-
 struct OrderItemNode {
-    std::string prodID;
+    string prodID;
     int requiredQty;
     int deliveredQty;
     OrderItemNode* next;
 
-    OrderItemNode(const std::string& pID, int req, int del = 0)
+    // -- Constructs an order line-item node
+    OrderItemNode(const string& pID, int req, int del = 0)
         : prodID(pID), requiredQty(req), deliveredQty(del), next(nullptr) {}
 };
 
 struct OrderNode {
-    std::string orderID;
-    std::string customerID;
-    std::string status;
-    std::string assignedRobotID;
+    string orderID;
+    string customerID;
+    string status;
+    string assignedRobotID;
     OrderItemNode* itemsHead;
     OrderNode* next;
 
-    OrderNode(const std::string& oID, const std::string& cID)
+    // -- Constructs an order node for planning and execution queues
+    OrderNode(const string& oID, const string& cID)
         : orderID(oID), customerID(cID), status("Pending"), assignedRobotID(""),
           itemsHead(nullptr), next(nullptr) {}
 };
 
 struct LocalOrderQueue {
+    // -- Returns the front pending order node
     virtual OrderNode* peekFront() const = 0;
+    // -- Returns the next pending order node after the current one
     virtual OrderNode* getNextPending(OrderNode* current) const = 0;
-    virtual void removeOrder(const std::string& orderID) = 0;
+    // -- Removes an order from the active pending queue by ID
+    virtual void removeOrder(const string& orderID) = 0;
+    // -- Pushes an order back to the front of the pending queue
     virtual void pushFront(OrderNode* order) = 0;
+    // -- Virtual destructor for order queue adapter cleanup
     virtual ~LocalOrderQueue() {}
 };
 
 struct LocalRobot {
-    std::string robotID;
-    std::string type;
-    std::string currentLocationID;
+    string robotID;
+    string type;
+    string currentLocationID;
     double batteryLevel;
     double maxCapacity;
-    std::string status;
-    std::string assignedTaskID;
+    string status;
+    string assignedTaskID;
     LocalRobot* next;
 
+    // -- Returns base battery drain rate per distance unit
     virtual double getBatteryRate() const = 0;
+    // -- Checks whether robot capacity and type allow handling an order
     virtual bool isEligibleForOrder(double totalWeight, double maxUnitWeight) const = 0;
+    // -- Virtual destructor for robot adapter cleanup
     virtual ~LocalRobot() {}
 };
 
 struct LocalRobotFleet {
     LocalRobot* head;
+    // -- Initializes an empty local robot fleet view
     LocalRobotFleet() : head(nullptr) {}
-    virtual LocalRobot* searchRobot(const std::string& robotID) const = 0;
-    virtual void assignRobot(const std::string& robotID, const std::string& orderID) = 0;
-    virtual void releaseRobot(const std::string& robotID) = 0;
+    // -- Looks up a robot in the fleet by ID
+    virtual LocalRobot* searchRobot(const string& robotID) const = 0;
+    // -- Assigns a robot to an order ID
+    virtual void assignRobot(const string& robotID, const string& orderID) = 0;
+    // -- Releases a robot back to Available state
+    virtual void releaseRobot(const string& robotID) = 0;
+    // -- Virtual destructor for robot fleet adapter cleanup
     virtual ~LocalRobotFleet() {}
 };
 
-//extra per-trip info for execution & battery checks
 struct TripMetaNode {
     int tripNumber;
     double tripWeight;
@@ -297,14 +311,15 @@ struct TripMetaNode {
     bool isExecuted;
     TripMetaNode* next;
 
+    // -- Constructs execution metadata for one planned trip
     TripMetaNode(int num, double w, double batt)
         : tripNumber(num), tripWeight(w), tripBattery(batt), isExecuted(false), next(nullptr) {}
 };
 
 class PickingPlan {
 public:
-    std::string orderID;
-    std::string assignedRobotID;
+    string orderID;
+    string assignedRobotID;
     PickingTripList trips;
     TripMetaNode* metaHead;
     TripMetaNode* metaTail;
@@ -312,32 +327,41 @@ public:
     double totalEstimatedBattery;
     bool isValid;
 
+    // -- Initializes an empty invalid picking plan
     PickingPlan()
         : orderID(""), assignedRobotID(""), metaHead(nullptr), metaTail(nullptr),
           totalPlanDistance(0), totalEstimatedBattery(0.0), isValid(false) {}
 
+    // -- Releases all trip lists and trip metadata nodes
     ~PickingPlan();
+    // -- Resets the plan fields and frees all allocated trip data
     void clear();
 };
 
+// -- Calculates battery cost for a leg using distance, rate, carried weight, and capacity
 double calcLegBattery(int distance, double rate, double carriedWeight, double maxCapacity);
 
+// -- Builds an ordered list of pick stops across all items in an order
 bool buildOrderOrderedStops(
     const OrderNode* order,
-    const std::string& startLocationID,
+    const string& startLocationID,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
-    OrderedStopList& orderedOut
+    OrderedStopList& orderedOut,
+    bool allowPartialOnShortage = false
 );
 
+// -- Generates a multi-trip picking plan and battery estimate for one robot and order
 bool buildRobotPickingPlan(
     const LocalRobot* robot,
     const OrderNode* order,
     const LocalInventoryTree& inventory,
     const LocalWarehouseGraph& graph,
-    PickingPlan& planOut
+    PickingPlan& planOut,
+    bool allowPartialOnShortage = false
 );
 
+// -- Selects the first pending order with an eligible lowest-cost robot and reserves stock
 bool selectBestRobotAndGeneratePlan(
     LocalOrderQueue& orderQueue,
     LocalInventoryTree& inventory,
@@ -347,6 +371,7 @@ bool selectBestRobotAndGeneratePlan(
     OrderNode*& selectedOrderOut
 );
 
+// -- Prints all planned trips, pick stops, distances, and battery usage
 void displayPickingPlan(const PickingPlan& plan);
 
-#endif // PICKINGPLAN_H
+#endif
